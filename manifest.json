@@ -1,0 +1,16 @@
+{
+  "name": "창원 부수기",
+  "short_name": "창원 부수기",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#bae8ea",
+  "theme_color": "#b3e3eb",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
