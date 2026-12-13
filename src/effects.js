@@ -38,8 +38,9 @@
     silver = color(0x9fb5c4);
   const blossom1 = color(0xffb7cc),
     blossom2 = color(0xffd7e3);
-  const electric = color(0x5864ff),
-    ion = color(0x95caff);
+  const electric = color(0x5040ec),
+    arcEdge = color(0x311079),
+    ion = color(0x66dbff);
   const matrix = new T.Matrix4(),
     rot = new T.Euler(),
     scale = new T.Vector3();
@@ -819,16 +820,21 @@
         for (let i = 0; i < 5; i++)
           this.note('bandpass', rand(480, 1450), rand(90, 260), 0.36, 0.42, 0.18 * i + 0.04, 0.02, 1.6, sp);
       } else if (kind === 'bolt') {
-        this.note('triangle', 260 * p, 1450, 0.15, 0.14, 0, 0.093, 0.8, sp);
-        this.note('bandpass', 750, 5500, 0.24, 0.14, 0, 0.094, 2.2, sp);
+        this.note('triangle', 210 * p, 1600, 0.2, 0.15, 0, 0.103, 0.8, sp);
+        this.note('bandpass', 640, 5300, 0.36, 0.15, 0, 0.102, 2.2, sp);
       } else if (kind === 'thunder') {
-        this.note('bandpass', 6300, 270, 0.72, 0.24, 0, 0.002, 1.2, sp);
-        this.note('triangle', 154 * p, 32, 0.58, 0.46, 0, 0.004, 0.8, heavy);
-        this.note('lowpass', 580, 52, 0.72, 1.08, 0.038, 0.05, 1.25, heavy);
+        this.note('bandpass', 6800, 310, 0.85, 0.28, 0, 0.002, 1.2, sp);
+        this.note('triangle', 224 * p, 37, 0.65, 0.46, 0, 0.004, 0.8, heavy);
+        this.note('lowpass', 1300, 52, 0.76, 1.08, 0.018, 0.027, 1.25, heavy);
         this.note('lowpass', 310, 74, 0.36, 0.84, 0.21, 0.13, 0.9, heavy);
       } else if (kind === 'arc') {
-        this.note('bandpass', 3400, 720, 0.22, 0.09, 0, 0.002, 2.7, sp);
-        this.note('sawtooth', p * meta.pitch, 183, 0.076, 0.095, 0, 0.002, 0.8, sp);
+        this.note('bandpass', 3600, 820, 0.3, 0.115, 0, 0.002, 2.7, sp);
+        this.note('triangle', meta.pitch, meta.pitch * 0.52, 0.19, 0.14, 0, 0.002, 0.8, sp);
+      } else if (kind === 'bolt_end') {
+        this.note('bandpass', 3800, 165, 0.68, 0.36, 0, 0.002, 1.5, sp);
+        this.note('triangle', 196 * p, 42, 0.64, 0.5, 0, 0.004, 0.8, heavy);
+        this.note('sine', 96, 31, 0.65, 0.86, 0.01, 0.019, 0.8, heavy);
+        this.note('lowpass', 770, 78, 0.68, 1.26, 0.047, 0.092, 1, heavy);
       } else if (kind === 'laser') {
         this.note('sawtooth', 1280 * p, 290, 0.36, 1.18, 0, 0.02, 0.8, sp);
         this.note('sine', 2400 * p, 620, 0.26, 1.05, 0.01, 0.015, 0.8, sp);
@@ -974,6 +980,7 @@
       this.onImpact = null;
       this.onBossStep = null;
       this.activeBeams = [];
+      this.reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       this.isDark = false;
       this.smokeColor = smoke;
       this.audio = new AudioFX();
@@ -1099,7 +1106,6 @@
       });
       this.strips.mesh.visible = false;
       this.strips.n = 0;
-      if (typeof resetAllTrees === 'function') resetAllTrees();
     }
     dispose() {
       this.clear();
@@ -1488,7 +1494,6 @@
         const r2 = r * r;
         for (const d of this.decals.live)
           if ((d.x - x) ** 2 + (d.z - z) ** 2 <= r2) d.life = Math.min(d.life, d.t + 0.6);
-        if (typeof restoreTreesInRadius === 'function') restoreTreesInRadius(x, z, r);
       } else if (tool === 'vortex') {
         if (this.onImpact) this.onImpact('vortex', x, y, z, r);
       } else if (tool === 'quake') {
@@ -1617,7 +1622,7 @@
         laser = tool === 'laser',
         sing = tool === 'singularity',
         bolt = tool === 'bolt';
-      const kick = big ? 25 : quake ? 17 : laser ? 20 : bolt ? 15 : 11,
+      const kick = big ? 25 : quake ? 17 : laser ? 20 : bolt ? 23 : 11,
         away = Math.atan2(b.z - z, b.x - x);
       const cast = wind && this.casts.live.find((c) => c.x === x && c.z === z && c.tool === 'vortex');
       const r = cast ? cast.r : 165;
@@ -1653,6 +1658,12 @@
           p.vx = (x - px) * 0.45 + Math.cos(dir) * 8;
           p.vz = (z - pz) * 0.45 + Math.sin(dir) * 8;
           p.vy = rand(14, 38);
+        } else if (bolt) {
+          // A local upward impulse at each roof keeps the moving discharge readable.
+          p.vx = Math.cos(dir) * v;
+          p.vz = Math.sin(dir) * v;
+          p.vy = kick * rand(0.26, 1.62);
+          p.c.lerp(ion, 0.18);
         } else {
           p.vx = Math.cos(away) * kick * 0.43 + Math.cos(dir) * v;
           p.vz = Math.sin(away) * kick * 0.43 + Math.sin(dir) * v;
@@ -2318,12 +2329,11 @@
         y: first.y + height,
         z: first.z + c.dz * height * 0.21,
       };
-      const leader = arcPath(cloud, first, 24, height * 0.078);
+      const leader = arcPath(cloud, first, 24, height * 0.066);
       c.arcs = [leader];
       c.forks = [];
       c.nextArc = 0;
-      c.empty = !targets.length;
-      for (let i = 7; i <= 21; i += 3) {
+      for (let i = 10; i <= 22; i += 3) {
         const p = leader[i],
           side = i % 2 ? 1 : -1;
         const reach = height * rand(0.085, 0.17);
@@ -2338,7 +2348,23 @@
         const a = targets[i - 1],
           b = targets[i];
         const span = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-        c.arcs.push(arcPath(a, b, 8, clamp(span * 0.18, 2.5, 15), clamp(span * 0.37, 8, 38)));
+        c.arcs.push(arcPath(a, b, 8, clamp(span * 0.21, 3, 16), clamp(span * 0.52, 17, 48)));
+      }
+      // The final roof discharges into a crown of branching streamers. These
+      // stay airborne to distinguish the finish from additional roof hits.
+      c.crown = [];
+      if (targets.length > 1) {
+        const end = targets.at(-1);
+        for (let i = 0; i < 6; i++) {
+          const theta = c.seed + (i * TAU) / 6;
+          const reach = rand(29, 49);
+          const tip = {
+            x: end.x + Math.cos(theta) * reach,
+            y: end.y + rand(14, 43),
+            z: end.z + Math.sin(theta) * reach,
+          };
+          c.crown.push(arcPath(end, tip, 6, 7, 8));
+        }
       }
     }
     // A camera-facing strip stays visible both overhead and at street level.
@@ -2356,7 +2382,7 @@
         axis
           .cross(aim)
           .normalize()
-          .multiplyScalar(width * (1 - (0.36 * j) / last));
+          .multiplyScalar(width * (1 - (0.15 * j) / last));
         this.strips.pair(
           p.x - axis.x,
           p.y - axis.y,
@@ -2372,77 +2398,110 @@
       this.strips.end();
     }
     boltHit(c, p, index) {
+      const last = index > 0 && index === c.arcs.length - 1;
       if (!index) {
         this.audio.play('thunder', p.x, p.y, p.z);
         this.addDecal(p.x, p.z, 17, 0.5);
         if (this.onImpact) this.onImpact('bolt', p.x, p.y, p.z, c.r);
-      } else if (index % 3 === 1) {
-        this.audio.play('arc', p.x, p.y, p.z, { pitch: 640 + index * 30 });
+      } else if (last) {
+        this.audio.play('bolt_end', p.x, p.y, p.z);
+        this.addDecal(p.x, p.z, 24, 0.5);
+        if (this.onImpact) this.onImpact('bolt_end', p.x, p.y, p.z, c.r);
+      } else if (index % 2 === 1) {
+        this.audio.play('arc', p.x, p.y, p.z, { pitch: 540 * 2 ** (index / c.arcs.length) });
       }
-      const n = index ? 4 : 23;
+      const burst = !index || last;
+      const n = this.reducedMotion ? 3 : last ? 32 : !index ? 24 : 5;
       for (let j = 0; j < n; j++) {
         const s = this.stars.alloc(),
           theta = (j * TAU) / n,
-          speed = rand(23, 72);
+          speed = burst ? rand(55, 118) : rand(23, 72);
         s.t = 0;
-        s.life = rand(0.17, 0.38);
+        s.life = burst ? rand(0.32, 0.61) : rand(0.17, 0.38);
         s.petal = false;
         s.plus = false;
         s.x = p.x;
         s.y = p.y + 1;
         s.z = p.z;
         s.vx = Math.cos(theta) * speed;
-        s.vy = rand(8, 54);
+        s.vy = burst ? rand(19, 92) : rand(8, 54);
         s.vz = Math.sin(theta) * speed;
         s.g = 140;
-        s.size = rand(1.1, 2.3);
-        s.c = j % 3 ? ion : lemon;
+        s.size = burst ? rand(1.5, 3.3) : rand(1.1, 2.3);
+        s.c = j % 3 ? ion : last ? gold : lilac;
+      }
+    }
+    drawBoltBurst(c, p, age, last, unit) {
+      const t = sat(age / 0.52);
+      const fade = 1 - smooth(t);
+      const radius = (last ? 68 : 50) * easeOut(t);
+      const tint = last ? lemon : ion;
+      // Two-tone shock front, anchored above the roof rather than the ground.
+      this.strips.ring(p.x, p.y + 2, p.z, radius, radius * 0.32, electric, fade, 0, TAU, 4);
+      this.strips.ring(p.x, p.y + 3, p.z, radius * 0.94, radius * 0.13, tint, fade);
+      if (last && !this.reducedMotion) {
+        for (const fork of c.crown) {
+          this.arcRibbon(fork, easeOut(t * 2.8), 3 * unit, electric, fade * 0.88);
+          this.arcRibbon(fork, easeOut(t * 2.8), 1.2 * unit, cream, fade);
+        }
       }
     }
     drawBolt(c) {
-      // Keep these cadence values aligned with the gameplay impact queue.
-      const elapsed = c.t - 0.12,
-        step = 0.055;
+      const { strike, step } = BOLT_TIMING;
+      const elapsed = c.t - strike;
       while (c.nextArc < c.arcs.length && elapsed >= c.nextArc * step) {
         const i = c.nextArc++,
           path = c.arcs[i];
         this.boltHit(c, path[path.length - 1], i);
       }
+      // Keep the core several pixels wide from street level to full city
+      // zoom. Bound the scale to avoid swallowing nearby streets.
+      const origin = c.arcs[0].at(-1);
+      const depth = this.camera.position.distanceTo(origin);
+      const pixel =
+        (2 * depth) / ((globalThis.innerHeight || 800) * this.camera.projectionMatrix.elements[5]);
+      const unit = clamp(pixel, 0.16, 2.3);
       const visible = Math.min(c.arcs.length, c.nextArc + 1);
+      // Reserve space for simultaneous casts in the shared strip buffer.
+      const crowded = this.strips.n > this.strips.pos.count * 0.57 || this.reducedMotion;
       for (let i = 0; i < visible; i++) {
         const age = elapsed - i * step,
           path = c.arcs[i],
           p = path[path.length - 1];
-        const fade = 1 - smooth(Math.max(0, age) / (i ? 0.27 : 0.46));
+        const last = i > 0 && i === c.arcs.length - 1;
+        const burst = !i || last;
+        const fade = 1 - smooth((age - 0.12) / (burst ? 0.47 : crowded ? 0.17 : 0.34));
         if (fade <= 0) continue;
-        const progress = sat(1 + age / (i ? step : 0.12));
-        const width = (i ? 1.2 : 2.45) * (0.58 + 0.42 * fade);
-        if (!i) {
+        const progress = sat(1 + age / (i ? step : strike));
+        const width = unit * (i ? 2.25 : 4.1) * (0.62 + 0.38 * fade);
+        if (!i && !crowded) {
           for (const fork of c.forks) {
             const reach = sat((progress - fork.start) * 7);
-            this.arcRibbon(fork.path, reach, width * 0.84, ion, fade * 0.78);
-            this.arcRibbon(fork.path, reach, width * 0.3, ice, fade);
+            this.arcRibbon(fork.path, reach, width * 1.25, electric, fade * 0.88);
+            this.arcRibbon(fork.path, reach, width * 0.48, ice, fade);
           }
         }
-        this.arcRibbon(path, progress, width * 4, electric, fade * 0.35);
-        this.arcRibbon(path, progress, width * 2, ion, fade * 0.72);
-        this.arcRibbon(path, progress, width, white, fade);
+        // Dark edge, cyan sheath and a white-hot core stay distinct against
+        // light roofs. Each pulse fades smoothly within its local area.
+        if (!crowded) this.arcRibbon(path, progress, width * 4.4, electric, fade * 0.32);
+        this.arcRibbon(path, progress, width * 2.45, arcEdge, fade * 0.88);
+        if (!crowded) this.arcRibbon(path, progress, width * 1.8, ion, fade * 0.94);
+        this.arcRibbon(path, progress, width, last ? cream : white, fade);
         if (age < 0) continue;
-        const size = (i ? 8 : 17) * (1 - smooth(age / 0.21));
+        const size =
+          (burst ? 25 : 9) * clamp(unit * 1.5, 0.48, 1.5) * (1 - smooth(age / (burst ? 0.29 : 0.17)));
         if (size > 0) {
-          this.puffMesh.add(p.x, p.y + 1, p.z, size * 3, size * 3, 1, electric, 0.27 * fade);
-          this.fire.add(p.x, p.y + 1, p.z, size * 0.73, size, size * 0.73, ion);
-          this.flares.add(p.x, p.y + 1, p.z, size * 2.4, size * 0.16, size * 0.16, ice);
-          this.flares.add(p.x, p.y + 1, p.z, size * 0.16, size * 0.16, size * 2.4, ice);
+          this.puffMesh.add(p.x, p.y + 1, p.z, size * 3, size * 3, 1, electric, 0.44 * fade);
+          if (!this.reducedMotion) {
+            this.fire.add(p.x, p.y + 1, p.z, size * 0.73, size, size * 0.73, last ? gold : ion);
+            this.flares.add(p.x, p.y + 1, p.z, size * 2.4, size * 0.16, size * 0.16, ice);
+            this.flares.add(p.x, p.y + 1, p.z, size * 0.16, size * 0.16, size * 2.4, ice);
+          }
         }
-        if (!i) {
-          const r = (c.empty ? 44 : 28) * easeOut(age / 0.46);
-          this.strips.ring(p.x, p.y + 1, p.z, r, r * 0.19, ion, fade * 0.88);
-          this.strips.ring(p.x, p.y + 1, p.z, r * 0.86, r * 0.07, white, fade);
-        }
+        if (burst && age < 0.52 && !crowded) this.drawBoltBurst(c, p, age, last, unit);
       }
-      if (elapsed < Math.max(0.46, (c.arcs.length - 1) * step + 0.27)) return true;
-      c.arcs = c.forks = null;
+      if (elapsed < (c.arcs.length - 1) * step + 0.59) return true;
+      c.arcs = c.forks = c.crown = null;
       return false;
     }
     laser(c) {

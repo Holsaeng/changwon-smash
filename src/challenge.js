@@ -116,6 +116,7 @@ function enterChallengeCity(daily) {
   // Replays reuse the original free-play snapshot, avoiding two full map swaps.
   challengeSnapshot ??= {
     bits: encodeBrokenBits(),
+    treeDamage: snapshotTreeDamage(),
     bridgeMask: encodeBridgeMask(),
     propMask: encodePropMask(),
     settings: { toolIdx: tools.indexOf(tool), power, showSim },
@@ -130,7 +131,7 @@ function enterChallengeCity(daily) {
 function restoreChallengeCity() {
   const save = challengeSnapshot;
   if (!save) return;
-  clearCity();
+  clearCity(save.treeDamage);
   if (save.bits) applyBitsetRange(base64ToBytes(save.bits), 0, buildings.length);
   restoreSpecialMasks(save);
   bridgeAllCelebrated = currentBridgeBroken() >= 10;

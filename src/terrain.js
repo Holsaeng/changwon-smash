@@ -470,6 +470,11 @@ function makeFoliage() {
   leafMat = new T.MeshLambertMaterial({ flatShading: true, vertexColors: true });
 }
 function standTree(caps, trunks, i, tr) {
+  if (tr.dead) {
+    caps.setMatrixAt(i, _zeroMat);
+    if (trunks) trunks.setMatrixAt(i, _zeroMat);
+    return;
+  }
   _treeMat.makeRotationY(tr.x + tr.z).scale(_treeScale.set(tr.r, tr.h, tr.r));
   _treeMat.setPosition(tr.x, tr.y + tr.h + (trunks ? tr.r * 0.65 : 0), tr.z);
   caps.setMatrixAt(i, _treeMat);
@@ -478,6 +483,122 @@ function standTree(caps, trunks, i, tr) {
     trunks.setMatrixAt(i, _treeMat);
   }
 }
+
+// Near and distant foliage have different counts, coordinates and instance IDs.
+// Keep damage in world space instead of retaining a disposed tile's meshes.
+// Each affected 512 m tile uses a 128 × 128 grid of 4 m cells (2 KiB).
+const treeDamage = new Map();
+const treeCell = 4;
+const treeSide = tileSize / treeCell;
+const treeBytes = (treeSide * treeSide) / 8;
+function treeIsDown(bits, t, x, z) {
+  if (!bits) return false;
+  const cell = Math.floor((z - t.z) / treeCell) * treeSide + Math.floor((x - t.x) / treeCell);
+  return !!(bits[cell >> 3] & (1 << (cell & 7)));
+}
+
+function changeTreeMask(t, x, z, r, down, turn) {
+  const entry = treeDamage.get(t.id);
+  if (!entry && !down) return;
+  const bits = entry?.bits ?? new Uint8Array(treeBytes);
+  const delta = turn && new Uint8Array(treeBytes);
+  // Rasterize each scanline at the same cell centers used by both levels of detail.
+  const cx = (x - t.x) / treeCell - 0.5;
+  const cz = (z - t.z) / treeCell - 0.5;
+  const radius = r / treeCell;
+  let changed = false;
+  for (let row = Math.max(0, Math.ceil(cz - radius)); row <= cz + radius && row < treeSide; row++) {
+    const reach = Math.sqrt(Math.max(0, radius * radius - (row - cz) ** 2));
+    const first = Math.max(0, Math.ceil(cx - reach));
+    const last = Math.min(treeSide - 1, Math.floor(cx + reach));
+    for (let col = first; col <= last; col++) {
+      const cell = row * treeSide + col,
+        i = cell >> 3,
+        flag = 1 << (cell & 7);
+      if (!!(bits[i] & flag) === down) continue;
+      bits[i] ^= flag;
+      if (delta) delta[i] |= flag;
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  if (!down && !bits.some(Boolean)) treeDamage.delete(t.id);
+  else treeDamage.set(t.id, { bits });
+  if (delta) (turn.treeChanges ??= []).push({ id: t.id, delta, down });
+}
+
+// Cache the encoding for untouched tiles. Sparse masks use byte runs, with a
+// raw fallback for fragmented tiles. The snapshot never references live arrays.
+function packTreeMask(bits) {
+  const runs = [];
+  for (let i = 0; i < bits.length; ) {
+    let end = i + 1;
+    while (end < bits.length && end - i < 255 && bits[end] === bits[i]) end++;
+    runs.push(end - i, bits[i]);
+    if (runs.length >= bits.length) return bytesToBase64(bits);
+    i = end;
+  }
+  return bytesToBase64(Uint8Array.from(runs));
+}
+function unpackTreeMask(encoded) {
+  if (typeof encoded !== 'string' || encoded.length > 4 * Math.ceil(treeBytes / 3)) return;
+  const bytes = base64ToBytes(encoded);
+  if (bytes.length === treeBytes) return bytes;
+  if (bytes.length > treeBytes || bytes.length % 2) return;
+  const bits = new Uint8Array(treeBytes);
+  let offset = 0;
+  for (let i = 0; i < bytes.length; i += 2) {
+    const end = offset + bytes[i];
+    if (!bytes[i] || end > treeBytes) return;
+    bits.fill(bytes[i + 1], offset, end);
+    offset = end;
+  }
+  if (offset === treeBytes) return bits;
+}
+function snapshotTreeDamage() {
+  return Array.from(treeDamage, ([id, state]) => [id, (state.encoded ??= packTreeMask(state.bits))]);
+}
+
+function syncTreeDamage(t, settle = false) {
+  if (!t?.treeData) return 0;
+  const bits = treeDamage.get(t.id)?.bits;
+  let count = 0;
+  for (let i = 0; i < t.treeData.length; i++) {
+    const tr = t.treeData[i];
+    const dead = treeIsDown(bits, t, tr.x, tr.z);
+    if (tr.falling ? dead && !settle : tr.dead === dead) continue;
+    tr.dead = dead;
+    tr.falling = false;
+    standTree(t.caps, t.trunks, i, tr);
+    count++;
+  }
+  if (count) {
+    // A tile may initially contain only zero matrices. Its cached sphere would
+    // otherwise continue to cull the restored trees at their actual positions.
+    for (const mesh of [t.caps, t.trunks]) {
+      if (!mesh) continue;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.boundingSphere = null;
+    }
+    shadowDirty = true;
+  }
+  return count;
+}
+function undoTrees(turn) {
+  if (!turn.treeChanges) return;
+  for (const { id, delta, down } of turn.treeChanges) {
+    const bits = treeDamage.get(id)?.bits ?? new Uint8Array(treeBytes);
+    for (let i = 0; i < bits.length; i++) {
+      if (down) bits[i] &= ~delta[i];
+      else bits[i] |= delta[i];
+    }
+    if (bits.some(Boolean)) treeDamage.set(id, { bits });
+    else treeDamage.delete(id);
+    syncTreeDamage(tiles.get(id));
+  }
+  treeQueue = treeQueue.filter(({ tr }) => tr.falling);
+}
+
 function forest(t, hi) {
   if (!canopyGeo) makeFoliage();
   let rand = rng(t.id * 87341),
@@ -572,9 +693,10 @@ function forest(t, hi) {
   let caps = new T.InstancedMesh(hi ? canopyGeo : distantCanopyGeo, leafMat, trees.length),
     trunks = hi ? new T.InstancedMesh(trunkGeo, leafMat, trees.length) : null;
   const treeData = new Array(trees.length);
+  const bits = treeDamage.get(t.id)?.bits;
   trees.forEach(([x, y, z, r, col, f], i) => {
     let h = r * (0.84 + f * 0.95);
-    treeData[i] = { x, y, z, r, h, col, dead: false, falling: false };
+    treeData[i] = { x, y, z, r, h, col, dead: treeIsDown(bits, t, x, z), falling: false };
     standTree(caps, trunks, i, treeData[i]);
     caps.setColorAt(i, _treeCol.set(col));
     if (hi) trunks.setColorAt(i, _treeCol.set(0x937253));
@@ -588,45 +710,53 @@ function forest(t, hi) {
   t.treeData = treeData;
   t.treeHi = hi;
 }
-function destroyTreesInRadius(x, z, r, tool = 'smash', baseDelay = 0) {
+function destroyTreesInRadius(x, z, r, tool = 'smash', baseDelay = 0, turn = null) {
   if (!r || r <= 0) return 0;
-  const r2 = r * r,
-    invR = 1 / Math.max(1, r);
+  const invR = 1 / Math.max(1, r);
   let total = 0;
-  between(x - r, z - r, x + r, z + r, (t) => {
-    if (!t.caps || !t.treeData) return;
-    const list = t.treeData;
-    for (let i = 0; i < list.length; i++) {
-      const tr = list[i];
-      if (tr.dead || tr.falling) continue;
-      const dx = tr.x - x,
-        dz = tr.z - z,
-        d2 = dx * dx + dz * dz;
-      if (d2 <= r2) {
-        const d = Math.sqrt(d2),
-          u = clamp(d * invR, 0, 1);
-        let delay;
-        if (tool === 'quake') delay = 0.08 + 1.15 * u + Math.random() * 0.08;
-        else if (tool === 'meteor') delay = 0.48 + 0.26 * u + Math.random() * 0.05;
-        else if (tool === 'vortex') delay = 0.12 + 0.72 * u + Math.random() * 0.06;
-        else if (tool === 'singularity') delay = 0.25 + 1.3 * u + Math.random() * 0.06;
-        else if (tool === 'laser') delay = 0.04 + 0.14 * u;
-        else delay = 0.02 + 0.16 * u;
-        let nx, nz;
-        if (d > 0.001) {
-          nx = dx / d;
-          nz = dz / d;
-        } else {
-          const a = (i * 2.399) % tau;
-          nx = Math.cos(a);
-          nz = Math.sin(a);
+  between(
+    x - r,
+    z - r,
+    x + r,
+    z + r,
+    (t) => {
+      changeTreeMask(t, x, z, r, true, turn);
+      if (!t.caps || !t.treeData) return;
+      const bits = treeDamage.get(t.id)?.bits;
+      const list = t.treeData;
+      for (let i = 0; i < list.length; i++) {
+        const tr = list[i];
+        if (tr.dead || tr.falling) continue;
+        const dx = tr.x - x,
+          dz = tr.z - z,
+          d2 = dx * dx + dz * dz;
+        if (treeIsDown(bits, t, tr.x, tr.z)) {
+          const d = Math.sqrt(d2),
+            u = clamp(d * invR, 0, 1);
+          let delay;
+          if (tool === 'quake') delay = 0.08 + 1.15 * u + Math.random() * 0.08;
+          else if (tool === 'meteor') delay = 0.48 + 0.26 * u + Math.random() * 0.05;
+          else if (tool === 'vortex') delay = 0.12 + 0.72 * u + Math.random() * 0.06;
+          else if (tool === 'singularity') delay = 0.25 + 1.3 * u + Math.random() * 0.06;
+          else if (tool === 'laser') delay = 0.04 + 0.14 * u;
+          else delay = 0.02 + 0.16 * u;
+          let nx, nz;
+          if (d > 0.001) {
+            nx = dx / d;
+            nz = dz / d;
+          } else {
+            const a = (i * 2.399) % tau;
+            nx = Math.cos(a);
+            nz = Math.sin(a);
+          }
+          tr.falling = true;
+          treeQueue.push({ t, idx: i, tr, delay: baseDelay + delay, fallT: 0, ox: x, oz: z, dx, dz, nx, nz });
+          total++;
         }
-        tr.falling = true;
-        treeQueue.push({ t, idx: i, tr, delay: baseDelay + delay, fallT: 0, ox: x, oz: z, dx, dz, nx, nz });
-        total++;
       }
-    }
-  });
+    },
+    true,
+  );
   return total;
 }
 function advanceTrees(dt) {
@@ -688,70 +818,40 @@ function advanceTrees(dt) {
     shadowDirty = true;
   }
 }
-function restoreTreesInRadius(x, z, r) {
+function restoreTreesInRadius(x, z, r, turn = null) {
   if (!r || r <= 0) return 0;
-  const r2 = r * r;
   let total = 0;
-  if (treeQueue.length) {
-    let n = 0;
-    for (let i = 0; i < treeQueue.length; i++) {
-      const item = treeQueue[i],
-        tr = item.tr;
-      // Leave falling=true until standTree resets the in-flight matrix below.
-      if ((tr.x - x) ** 2 + (tr.z - z) ** 2 <= r2) continue;
-      treeQueue[n++] = item;
-    }
-    treeQueue.length = n;
-  }
-  between(x - r, z - r, x + r, z + r, (t) => {
-    if (!t.caps || !t.treeData) return;
-    let dirty = false,
-      list = t.treeData,
-      caps = t.caps,
-      trunks = t.trunks;
-    for (let i = 0; i < list.length; i++) {
-      const tr = list[i];
-      if (!tr.dead && !tr.falling) continue;
-      const dx = tr.x - x,
-        dz = tr.z - z;
-      if (dx * dx + dz * dz <= r2) {
-        tr.dead = false;
-        tr.falling = false;
-        standTree(caps, trunks, i, tr);
-        dirty = true;
-        total++;
-      }
-    }
-    if (dirty) {
-      caps.instanceMatrix.needsUpdate = true;
-      if (trunks) trunks.instanceMatrix.needsUpdate = true;
-      shadowDirty = true;
-    }
-  });
+  between(
+    x - r,
+    z - r,
+    x + r,
+    z + r,
+    (t) => {
+      if (!treeDamage.has(t.id)) return;
+      changeTreeMask(t, x, z, r, false, turn);
+      total += syncTreeDamage(t);
+    },
+    true,
+  );
+  treeQueue = treeQueue.filter(({ tr }) => tr.falling);
   return total;
 }
-function resetAllTrees() {
+function resetAllTrees(saved) {
   treeQueue.length = 0;
-  for (let t of active) {
-    if (!t.caps || !t.treeData) continue;
-    let dirty = false,
-      list = t.treeData,
-      caps = t.caps,
-      trunks = t.trunks;
-    for (let i = 0; i < list.length; i++) {
-      const tr = list[i];
-      if (!tr.dead && !tr.falling) continue;
-      tr.dead = false;
-      tr.falling = false;
-      standTree(caps, trunks, i, tr);
-      dirty = true;
-    }
-    if (dirty) {
-      caps.instanceMatrix.needsUpdate = true;
-      if (trunks) trunks.instanceMatrix.needsUpdate = true;
-      shadowDirty = true;
+  treeDamage.clear();
+  if (Array.isArray(saved)) {
+    for (const entry of saved) {
+      if (!Array.isArray(entry) || !Number.isSafeInteger(entry[0])) continue;
+      const [id, encoded] = entry;
+      try {
+        const bits = unpackTreeMask(encoded);
+        if (bits?.some(Boolean)) treeDamage.set(id, { bits, encoded });
+      } catch {
+        // A damaged foliage entry must not prevent the rest of the city loading.
+      }
     }
   }
+  for (const t of active) syncTreeDamage(t, true);
 }
 const waterTime = { value: 0 };
 const seaUniforms = {

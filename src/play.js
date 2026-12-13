@@ -125,6 +125,7 @@ function vibrateImpact(kind, isPylon = false) {
     if (isPylon) navigator.vibrate([45, 30, 85]);
     else if (kind === 'singularity') navigator.vibrate([30, 25, 75]);
     else if (kind === 'meteor' || kind === 'quake') navigator.vibrate([55, 25, 40]);
+    else if (kind === 'bolt') navigator.vibrate([24, 32, 42]);
     else if (kind === 'kaiju') navigator.vibrate(45);
     else if (kind === 'smash' && power === 2) navigator.vibrate(25);
   } catch {}
@@ -570,7 +571,7 @@ function onBossDestroy(x, z, r, bossTool = 'kaiju') {
     hitCount++;
     if (q.name && (!bestNamed || (q.val || 0) > (bestNamed.val || 0))) bestNamed = q;
   }
-  if (typeof destroyTreesInRadius === 'function') destroyTreesInRadius(x, z, rad * 0.95, used);
+  const fallen = destroyTreesInRadius(x, z, rad * 0.95, used);
   const spHit = applySpecialHit(x, z, rad, used);
   if (changed) {
     const y = surface(x, z);
@@ -585,6 +586,8 @@ function onBossDestroy(x, z, r, bossTool = 'kaiju') {
     saveState();
   } else if (spHit) {
     vibrateImpact(used);
+  } else if (fallen) {
+    saveState();
   }
   return hitCount + spHit;
 }
@@ -649,7 +652,7 @@ function castAt(px, pz) {
       styleBuilding(q);
       let u = Math.max(0, d / Math.max(1, r)),
         delay = 0;
-      if (tool === 'bolt') delay = 0.12 + 0.055 * step;
+      if (tool === 'bolt') delay = BOLT_TIMING.strike + BOLT_TIMING.step * step;
       else if (tool === 'meteor') delay = 0.48 + 0.24 * u;
       else if (tool === 'vortex') delay = 0.12 + 0.7 * u;
       else if (tool === 'quake') delay = Math.max(0.04, 0.08 + 1.15 * u - Math.min(0.18, (q.h || 0) * 0.004));
@@ -665,9 +668,10 @@ function castAt(px, pz) {
   const chain = tool === 'bolt' ? victims.map(({ b }) => ({ x: b.x, y: b.y + b.h, z: b.z })) : undefined;
   fx.cast(tool, x, y, z, r, chain);
   lastCast = clock;
+  let changedTrees = 0;
   if (restore) {
-    if (typeof restoreTreesInRadius === 'function') restoreTreesInRadius(x, z, r);
-  } else if (tool !== 'bolt' && typeof destroyTreesInRadius === 'function') {
+    changedTrees = restoreTreesInRadius(x, z, r, turn);
+  } else if (tool !== 'bolt') {
     const treeScale =
       tool === 'smash'
         ? power === 2
@@ -682,8 +686,10 @@ function castAt(px, pz) {
               : tool === 'singularity'
                 ? 1.2
                 : 0.92;
-    destroyTreesInRadius(x, z, r * treeScale, tool);
+    changedTrees = destroyTreesInRadius(x, z, r * treeScale, tool, 0, turn);
   }
+  if (changedTrees || (restore && turn.treeChanges?.length)) pushTurn(turn);
+  if (turn.treeChanges?.length) saveState();
   if (tool === 'smash') {
     shakeHit(0.32, 0, 0);
     if (power === 2) vibrateImpact('smash');
@@ -697,16 +703,17 @@ function castAt(px, pz) {
   }
   let specialCount = 0;
   if (!restore) {
-    if (tool === 'bolt') specialQueue.push({ time: 0.12, x, z, r: 20, tool, turn });
+    if (tool === 'bolt') specialQueue.push({ time: BOLT_TIMING.strike, x, z, r: 20, tool, turn });
     else if (tool === 'meteor') specialQueue.push({ time: 0.48, x, z, r, tool, turn });
     else if (tool === 'singularity') specialQueue.push({ time: 2.05, x, z, r, tool, turn });
     else specialCount = applySpecialHit(x, z, r, tool, turn);
   } else {
     specialCount = applySpecialRestore(x, z, Math.max(r, 45), Math.max(r, 35), false, turn);
   }
-  if (!victims.length && !specialCount && !restore && tool === 'smash' && !actionHeld)
+  if (!victims.length && !specialCount && !changedTrees && !restore && tool === 'smash' && !actionHeld)
     shout('건물이나 지붕을 눌러 보세요');
-  if (!victims.length && !specialCount && restore && !actionHeld) shout('주변에 복구할 건물이 없어요');
+  if (!victims.length && !specialCount && !turn.treeChanges?.length && restore && !actionHeld)
+    shout('주변에 복구할 건물이나 나무가 없어요');
   hideHint();
 }
 function finishTurnCheck(turn) {
@@ -815,6 +822,7 @@ function undo() {
   specialQueue = specialQueue.filter((e) => e.turn !== turn);
   for (let e of queue) e.b.pending = !e.turn.restore;
   if (hadQueued || turn.tool !== 'smash') fx.clear();
+  if (turn.treeChanges?.length) undoTrees(turn);
   for (let b of turn.changes) {
     toggle(b, turn.restore);
     if (turn.restore) trackBreak(b, { fromSave: true });
@@ -881,7 +889,8 @@ function undo() {
   saveState();
   shout('마지막 동작을 취소했어요');
 }
-function clearCity() {
+function clearCity(treeDamage) {
+  resetAllTrees(treeDamage);
   for (let b of broken) toggle(b, false);
   for (let a of queue) a.b.pending = null;
   queue = [];
@@ -931,10 +940,13 @@ function resetArea(radius = 600) {
       removedQ++;
     }
   }
-  if (typeof restoreTreesInRadius === 'function') restoreTreesInRadius(cam.x, cam.z, radius);
+  // A distant tile may have no visible trees even when the near view has many.
+  const area = {};
+  restoreTreesInRadius(cam.x, cam.z, radius, area);
+  const treesRestored = area.treeChanges?.length;
   const specialRestored = applySpecialRestore(cam.x, cam.z, radius, radius, true);
-  if (!targets.length && !removedQ && !specialRestored) {
-    shout('현재 구역에 복구할 건물이 없어요');
+  if (!targets.length && !removedQ && !specialRestored && !treesRestored) {
+    shout('현재 구역에 복구할 대상이 없어요');
     return;
   }
   for (let b of targets) {
@@ -945,7 +957,8 @@ function resetArea(radius = 600) {
   combo = 0;
   setCount();
   saveState(true);
-  if (targets.length || !specialRestored)
+  if (!targets.length && !specialRestored && treesRestored) shout('현재 구역 나무를 복구했어요');
+  else if (targets.length || !specialRestored)
     shout('현재 구역 건물 ' + targets.length.toLocaleString('ko-KR') + '동을 복구했어요');
   else shout('현재 구역 랜드마크 ' + specialRestored + '곳을 복구했어요');
 }
@@ -1076,12 +1089,20 @@ function flushSave() {
         named: [...stats.namedSet].slice(0, 500),
       },
       bits: challengeSnapshot?.bits ?? encodeBrokenBits(),
+      treeDamage: challengeSnapshot?.treeDamage ?? snapshotTreeDamage(),
       bridgeMask: challengeSnapshot?.bridgeMask ?? encodeBridgeMask(),
       propMask: challengeSnapshot?.propMask ?? encodePropMask(),
       daily: dailyRecord,
     };
     if (challengeSnapshot) Object.assign(payload.s, challengeSnapshot.settings);
-    localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+    } catch (err) {
+      if (err.name !== 'QuotaExceededError') throw err;
+      // Preserve the existing game save format on storage-constrained devices.
+      delete payload.treeDamage;
+      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+    }
   } catch {}
 }
 function saveState(immediate = false) {
@@ -1164,6 +1185,7 @@ function loadSavedState() {
     const s = data.s || {},
       r = data.r || {};
     readDailyRecord(data.daily);
+    if (data.treeDamage) resetAllTrees(data.treeDamage);
     if (typeof s.sfx === 'boolean') {
       sfx = s.sfx;
       fx.setSound(sfx);

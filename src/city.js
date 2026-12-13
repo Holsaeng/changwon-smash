@@ -48,6 +48,8 @@ let heights,
 const W = () => innerWidth,
   H = () => innerHeight,
   world = $('#world');
+// Use simulation seconds for both roof damage and visible arcs.
+const BOLT_TIMING = { strike: 0.12, step: 0.055 };
 const tools = [
   'smash',
   'meteor',

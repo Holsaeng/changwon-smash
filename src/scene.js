@@ -524,6 +524,7 @@ function initScene() {
   fx = new CityFX(scene, camera);
   fx.ground = surface;
   fx.setSound(sfx);
+  let lastBoltKick = -Infinity;
   fx.onImpact = (t, x, y, z, r) => {
     if (t === 'meteor') {
       addTrauma(0.86, 0.048, 3.2);
@@ -531,9 +532,15 @@ function initScene() {
     } else if (t === 'quake') {
       addTrauma(0.76, 0.035, 1.8);
       flashLight(x, y + 18, z, 0xffa838, 260, Math.max(240, r * 2.2), 0.38);
-    } else if (t === 'bolt') {
-      addTrauma(0.24, 0, 0.7);
-      flashLight(x, y + 50, z, 0x987fff, 270, 210, 0.26);
+    } else if (t === 'bolt' || t === 'bolt_end') {
+      const first = t === 'bolt';
+      // Keep light on the struck block. Cap camera kicks during overlapping chains.
+      if (clock - lastBoltKick > 0.28) {
+        lastBoltKick = clock;
+        if (shake) addTrauma(first ? 0.61 : 0.37, first ? 0.032 : 0, first ? 1.9 : 0.95);
+        if (first) vibrateImpact('bolt');
+      }
+      flashLight(x, y + 27, z, first ? 0xb9eaff : 0xc8a6ff, first ? 4100 : 2600, 155, first ? 0.38 : 0.32);
     } else if (t === 'laser') {
       addTrauma(0.6, 0.032, 2.4);
       flashLight(x, y + 32, z, 0x4ef4ff, 340, Math.max(240, r * 4.2), 0.46);

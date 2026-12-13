@@ -81,6 +81,11 @@ function game() {
     radii: {},
     clock: 0,
     fx: { clear: noop, setSound: noop },
+    treeDamage: [],
+    snapshotTreeDamage: () => structuredClone(g.treeDamage),
+    resetAllTrees: (snapshot = []) => {
+      g.treeDamage = structuredClone(snapshot);
+    },
     guBroken: Array(5).fill(0),
     guRealBroken: Array(5).fill(0),
     sfx: false,
@@ -144,12 +149,15 @@ test('one win per day, with a fresh streak after a missed day', () => {
 test('daily retries preserve the saved free-play city, tool, undo history and camera', async () => {
   const g = game();
   g.smash(511);
+  g.treeDamage = [[42, 'forest']];
   g.historyTurns.push({ id: 1 });
   g.modifyPower(0);
   const bits = g.encodeBrokenBits();
   const daily = g.dailyChallenge();
   g.$('#modes').showModal();
   await g.startDaily(daily);
+  assert.equal(g.treeDamage.length, 0);
+  g.treeDamage = [[93, 'round']];
   assert.equal(g.broken.size, 0);
   g.selectTool(3);
   g.modifyPower(0);
@@ -159,6 +167,7 @@ test('daily retries preserve the saved free-play city, tool, undo history and ca
   for (let i = 0; i < daily.targets[0]; i++) g.smash(i);
   g.flushSave();
   assert.equal(JSON.parse(g.saved).bits, bits);
+  assert.deepEqual(JSON.parse(g.saved).treeDamage, [[42, 'forest']]);
   g.now = 30000;
   g.advanceChallenge();
   assert.equal(g.timeAttack.active, false);
@@ -169,6 +178,7 @@ test('daily retries preserve the saved free-play city, tool, undo history and ca
   assert.equal(g.broken.size, 0);
   g.smash(17);
   g.stopTimeAttack(true);
+  assert.deepEqual(g.treeDamage, [[42, 'forest']]);
   assert.equal(g.encodeBrokenBits(), bits);
   assert.equal(g.guBroken[1], 1);
   assert.equal(g.historyTurns[0].id, 1);
