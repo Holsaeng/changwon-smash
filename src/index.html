@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="창원시 5개 구의 건물을 3D 미니어처로 부수고 복구하는 인터랙티브 도시 파괴 놀이터"
+    />
+    <meta name="theme-color" content="#19253f" />
+    <meta property="og:title" content="창원 부수기 · 미니어처 도시 놀이터" />
+    <meta
+      property="og:description"
+      content="경남대학교부터 창원광장, 마산어시장, 진해 여좌천까지! 3D 창원을 부수고 복구하세요. 매일 바뀌는 30초 도전도 즐겨보세요."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta property="og:image" content="/og.jpg" />
+    <meta name="twitter:image" content="/og.jpg" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ffda42' stroke='%23182337' stroke-width='5'/%3E%3Cpath fill='%23ed5040' stroke='%23182337' stroke-width='4' stroke-linejoin='round' d='M12 37l8-11 6 5 9-17 7 13 11-5-7 15 7 9-14 2-8 9-5-11-14-1z'/%3E%3Cpath fill='%23fffef7' d='M25 35l7-9 5 7 7-3-4 9-9 4z'/%3E%3C/svg%3E"
+    />
+    <title>창원 부수기 · 미니어처 도시 놀이터</title>
+    <link rel="stylesheet" href="./assets/{{STYLE}}" />
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="창원시 3D 지도. 드래그해서 이동하고 건물을 눌러 부수세요."></canvas>
+    <div id="markers"></div>
+    <div id="bursts"></div>
+    <div id="hud">
+      <div id="brand">
+        <h1 aria-label="창원 부수기">
+          <span>창원</span> <em>부수기</em
+          ><svg viewBox="0 0 42 54">
+            <path d="M3 27 13 2l12 5L11 29zM15 34l19-17 6 12-22 11zM19 45l17-4-1 10-16-1z" />
+          </svg>
+        </h1>
+        <button id="scorecard" title="내 랭크와 파괴 리포트">
+          <span id="counter"><i data-icon="crack"></i><span>파괴</span><b id="num">0</b>동</span>
+          <span id="damage">피해액 <b id="dmgNum">0억원</b></span>
+          <span id="level"
+            ><strong>Lv.1</strong><span><i></i></span
+          ></span>
+        </button>
+        <div id="comboWrap">
+          <div id="combo"></div>
+          <div id="comboTier"></div>
+          <div id="comboTrack"><i id="comboBar"></i></div>
+        </div>
+      </div>
+      <div id="whereWrap">
+        <button id="where" class="panel" title="창원시 전체 지도 (M)">
+          <i data-icon="pin"></i><b id="place">경남대학교</b><i data-icon="down"></i>
+        </button>
+        <button id="nextStop" class="panel" title="다음 명소로 이동">
+          <i data-icon="next"></i><span>다음 명소</span>
+        </button>
+      </div>
+      <div id="taHud" class="panel" hidden>
+        <span class="ta-time">⏱ <b id="taTime">60.0</b>s</span>
+        <span class="ta-stat"><b id="taBroken">0</b>동</span>
+        <span class="ta-stat"><b id="taScore">0</b>점</span>
+        <button id="taStop" title="타임어택 중단">중단</button>
+        <div id="taTrack"><i id="taBar"></i></div>
+      </div>
+      <div id="callout" role="status"></div>
+      <div id="actions">
+        <button id="quickUndo" title="마지막 동작 취소 (Ctrl+Z)" class="round" disabled>
+          <i data-icon="undo"></i>
+        </button>
+        <button id="weatherBtn" title="날씨·시간 변경 (낮)" class="round"><i data-icon="sun"></i></button>
+        <button id="snapBtn" title="인증샷 촬영 (P)" class="round"><i data-icon="camera"></i></button>
+        <button id="modeBtn" title="오늘의 도전 · 미션 · 타임어택 (T)" class="round">
+          <i data-icon="trophy"></i><span>도전</span><b id="modeBadge">0/28</b>
+        </button>
+        <button id="sound" title="소리 켜기 / 끄기 (S)" class="round"><i data-icon="volume"></i></button>
+        <button id="reset" title="도시 초기화 (R)" class="round"><i data-icon="reset"></i></button>
+        <button id="help" title="도움말과 설정 (?)" class="round"><i data-icon="help"></i></button>
+      </div>
+      <div id="missionPill" class="panel">
+        <button id="missionOpen" title="미션 · 타임어택 열기 (T)">
+          <i data-icon="target"></i><span id="missionText">🎯 경남대 20동 파괴 · 0/20</span>
+        </button>
+        <button id="missionHide" title="미션 알림 접기"><i data-icon="x"></i></button>
+      </div>
+      <div id="minimap">
+        <button id="mapbtn" title="창원시 전체 지도 (M)">
+          <canvas id="mini" width="400" height="300"></canvas>
+          <span>전체 지도 <i data-icon="expand"></i></span>
+        </button>
+        <div class="credits">
+          <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank"
+            >© OpenStreetMap contributors</a
+          >
+          · <a href="https://docs.overturemaps.org/attribution/" rel="noopener" target="_blank">Overture</a>
+        </div>
+      </div>
+      <div id="navigation">
+        <button class="round" id="followBtn" title="따라가기 카메라 · 괴수·UFO·KTX 추적 (V)">
+          <i data-icon="follow"></i>
+        </button>
+        <button class="round" id="perspective" title="시점 전환 (B)"><i data-icon="layers"></i></button>
+        <button class="round" id="compass" title="북쪽으로 정렬 (N)">
+          <svg viewBox="0 0 40 40">
+            <path fill="#ff5544" d="M20 2 30 25 20 21 10 25Z" />
+            <path fill="#fff" d="M20 21 30 25 20 37 10 25Z" />
+          </svg>
+        </button>
+        <div class="panel">
+          <button id="plus" title="확대 (+)"><i data-icon="plus"></i></button
+          ><button id="minus" title="축소 (-)"><i data-icon="minus"></i></button>
+        </div>
+        <button class="round" id="full" title="전체 화면 (F)"><i data-icon="full"></i></button>
+      </div>
+      <div id="dock">
+        <div id="toolInfo">
+          <div id="hint"></div>
+          <div id="dockSize" role="group" aria-label="도구 범위">
+            <button id="expandTools" title="전체 도구 펼치기" aria-expanded="false" aria-controls="tools">
+              <i data-icon="grid"></i></button
+            ><span>범위</span><button data-p="0" title="도구 범위: 작게 ([)">S</button>
+            <button data-p="1" class="on" title="도구 범위: 보통">M</button>
+            <button data-p="2" title="도구 범위: 크게 (])">L</button>
+          </div>
+        </div>
+        <div id="tools" role="toolbar" aria-label="도구">
+          <button class="tool selected" data-tool="smash" title="클릭으로 건물 부수기 (1)">
+            <kbd>1</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <path
+                fill="#ff813e"
+                d="m13 39-9-15 16 3-2-18 14 11L42 3l6 17 17-10-4 19 19-3-11 15 10 7-16 1-38 13-4-11L4 54Z"
+              />
+              <g transform="rotate(-18 43 36)">
+                <path
+                  fill="#ed5040"
+                  d="M26 56 21 43q-7-5-7-12v-8q1-6 7-6 3 0 4 3v-6q2-7 9-6 3 0 5 4 1-7 7-7 7 0 8 6 11-2 12 8v8l5 5-6 15-4 12Z"
+                />
+                <path
+                  fill="#ff8063"
+                  d="M18 30v-7q1-5 5-2v11l4-1V15q2-7 9-2l1 14 4 1V14q0-9 10-5l1 18h4V15q7-3 7 4l-1 10-23 3-12 9Z"
+                  stroke="none"
+                />
+                <path d="M25 19v10q2 5 8 2l5-3V13m0 15q8 6 16-1V11" fill="none" />
+                <path fill="#ff6651" d="m65 50 8-13q1-9-7-11H47c-11 2-7 13 1 13h7l-4 9" />
+                <path fill="#fff4db" d="m23 49 41 2-1 12-40-2z" />
+                <path stroke="#e2bfa6" stroke-width="2" d="m27 55 31 2" />
+                <path fill="none" stroke="#ffd9a6" d="M29 20v-5m15 3v-6m4 20h9" />
+              </g>
+            </svg>
+            부수기
+          </button>
+          <button class="tool" data-tool="meteor" title="운석 떨어뜨리기 (2)">
+            <kbd>2</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <path
+                fill="#ff532a"
+                d="M12 46Q11 29 36 16L33 25 69 4l-5 12L81 5 69 32l7-4-17 21q-14 16-33 13Z"
+              />
+              <path fill="#ffb223" stroke="none" d="M18 42 44 22l-4 9L72 12 56 37l10-4-23 25-21-3Z" />
+              <path fill="#ffef7c" stroke="none" d="M24 47 59 27 42 54Z" />
+              <path fill="#804d47" d="M11 45 16 33 28 27 42 31 50 43 47 55 37 64 20 62 12 55Z" />
+              <path fill="#c7805e" stroke="none" d="m15 43 4-9 10-5 12 4 6 10-14 8-11 1Z" />
+              <path
+                fill="#533f42"
+                stroke-width="2"
+                d="m22 37 8-2 2 6-6 3-5-2Zm13 12 6-3 2 5-5 4-4-2ZM18 51l4-1 4 6-6 1Z"
+              />
+              <path d="m52 8 5-4m12 45 8-8M9 31l9-7" stroke="#e75a2e" /></svg
+            >운석
+          </button>
+          <button class="tool" data-tool="vortex" title="소용돌이 일으키기 (3)">
+            <kbd>3</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <path fill="#9484f4" d="M15 22Q16 35 32 43l13 8-8 11Q54 61 57 46L72 21Z" />
+              <path fill="#a999ff" d="M28 38Q19 50 39 53 53 55 62 43q4-7-3-8Z" />
+              <path fill="#c5bafa" d="M23 25C-2 48 66 50 70 28q1-6-7-9Z" />
+              <path fill="#a194f8" d="M14 19C12 36 78 34 77 15 77 4 12 4 14 19Z" />
+              <path fill="#6753cd" d="M24 18q4-8 34-4 13 2-7 6H39" />
+              <path fill="none" stroke="#fff" d="M22 24q9 4 23 2M27 36q6 3 19 2M34 47l9 1" />
+              <path fill="none" d="m11 37 4 6m53 6q6-5 8-11M7 26l2 3" />
+              <path fill="#d79b5b" d="m14 52 7-2 2 7-7 2zM66 54l6-2 2 5-6 3z" /></svg
+            >소용돌이
+          </button>
+          <button class="tool" data-tool="restore" title="주변 건물 복구하기 (4)">
+            <kbd>4</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <path fill="#70e2ac" d="m21 32 20-12 20 11v21L41 63 21 53Z" />
+              <path fill="#2abe97" d="M41 63V42l20-11v21Z" />
+              <path fill="#adf8cc" d="M21 32 41 20l20 11-20 11Z" />
+              <path fill="#42d995" d="M21 15Q49-8 71 21l7-4-2 21-19-10 6-3Q51 6 25 19Z" />
+              <path fill="#fff" stroke-width="2" d="M27 37v5l-5-2v6l5 2v5l6 3v-6l5 3v-6l-5-2v-5Z" />
+              <path
+                fill="#ffe06a"
+                d="M14 12 17 22l8 3-8 3-3 10-3-10-8-3 8-3zM70 42l2 6 7 3-7 3-2 6-2-6-6-3 6-3z"
+              /></svg
+            >복구
+          </button>
+          <button class="tool" data-tool="quake" title="대지진 일으키기 (5)">
+            <kbd>5</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <path fill="#ffba42" d="M9 48 16 32l17-6 9 11 10-12 19 6 7 17-12 12H20Z" />
+              <path fill="#d97b38" d="M12 49l13-11 11 8 7 14H20ZM74 49l-14-12-11 9-4 14h21Z" />
+              <path fill="#522c28" d="M35 28l9 10 9-10-5 15 4 17H36l4-17Z" />
+              <path
+                fill="none"
+                stroke="#ff7a29"
+                stroke-width="3.4"
+                d="M10 22q10-9 20-3M56 19q10-6 20 3M6 31q7-5 13-2M67 29q6-3 13 2"
+              />
+              <path fill="#ffd966" d="m22 14 6-7 4 9-8 2zM61 12l7-5 2 9-8 1z" /></svg
+            >지진
+          </button>
+          <button class="tool" data-tool="laser" title="궤도 레이저 쏘기 (6)">
+            <kbd>6</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <ellipse cx="43" cy="54" rx="28" ry="10" fill="#ff7c3a" />
+              <ellipse cx="43" cy="54" rx="18" ry="6" fill="#ffef78" stroke="none" />
+              <path fill="#29d8ff" d="M31 4h24v50H31Z" />
+              <path fill="#b8fbff" stroke="none" d="M38 4h10v50H38Z" />
+              <path fill="#43f0ff" d="m14 54 12-5-5-9 13 4 9-10 9 10 13-4-5 9 12 5-14 4 4 7-19-5-19 5 4-7Z" />
+              <path fill="none" stroke="#fff" d="M43 8v44M22 18l5 5m37-5-5 5" /></svg
+            >레이저
+          </button>
+          <button class="tool" data-tool="singularity" title="블랙홀 생성하기 (7)">
+            <kbd>7</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <ellipse cx="43" cy="36" rx="34" ry="14" transform="rotate(-16 43 36)" fill="#b36bff" />
+              <ellipse
+                cx="43"
+                cy="36"
+                rx="26"
+                ry="9"
+                transform="rotate(-16 43 36)"
+                fill="#ffd86b"
+                stroke="none"
+              />
+              <circle cx="43" cy="36" r="16" fill="#18132d" />
+              <path fill="none" stroke="#e4b8ff" stroke-width="3" d="M12 45q29 10 62-16" />
+              <path
+                fill="#ff85d8"
+                d="M16 18l3 6 6 2-6 2-3 6-2-6-6-2 6-2zM68 44l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"
+              /></svg
+            >블랙홀
+          </button>
+          <button class="tool" data-tool="kaiju" title="거대 괴수 소환하기 (8)">
+            <kbd>8</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <path fill="#ff4d79" d="M24 22 14 14l14-2-4-8 14 6 6-7 7 11-9 10Z" />
+              <path
+                fill="#2ea87e"
+                d="M15 62c2-18 8-30 16-39 7-8 18-11 28-8 9 3 15 10 14 18-1 6-7 8-14 8l12 6c-3 6-11 9-20 8l7 7H15Z"
+              />
+              <path
+                fill="#53d6a2"
+                stroke="none"
+                d="M22 58c2-14 7-25 13-32 6-6 15-8 22-6 4 1 6 4 5 7-4 2-12 2-18 5 0 7 4 13 9 20l-4 6Z"
+              />
+              <path fill="#ffde59" d="M51 24l7-2-2 6Z" />
+              <path fill="#ff5436" d="M60 36l20-5-5 8 7 5-22-1Z" />
+              <path fill="#fffef7" stroke-width="2" d="M51 35l4 4 4-4 4 3 4-3" />
+              <path fill="#ff4d79" d="M16 39 7 35l10-5-6-8 12 2" /></svg
+            >괴수
+          </button>
+          <button class="tool" data-tool="ufo" title="UFO 침공선 출격시키기 (9)">
+            <kbd>9</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <path fill="#62ffa8" stroke="none" opacity=".78" d="M29 36 16 64h54L57 36Z" />
+              <path fill="#d8ffea" stroke="none" opacity=".75" d="M36 36 28 64h30L50 36Z" />
+              <path fill="#ffda42" stroke-width="2.4" d="M37 51h12v11H37Z" />
+              <path fill="#7ceeff" d="M26 24c0-11 8-18 17-18s17 7 17 18Z" />
+              <path fill="#d2fbff" stroke="none" d="M32 19c1-6 5-10 10-10 3 0 5 2 6 5-5 1-11 2-16 5Z" />
+              <ellipse cx="43" cy="28" rx="34" ry="11" fill="#8b9db5" />
+              <ellipse cx="43" cy="26" rx="28" ry="6.5" fill="#cfdce8" stroke="none" />
+              <circle cx="23" cy="29" r="3.4" fill="#38ff8c" stroke-width="2" />
+              <circle cx="36" cy="32" r="3.4" fill="#ffdf4d" stroke-width="2" />
+              <circle cx="50" cy="32" r="3.4" fill="#ff5e7a" stroke-width="2" />
+              <circle cx="63" cy="29" r="3.4" fill="#38ff8c" stroke-width="2" /></svg
+            >UFO
+          </button>
+          <button class="tool" data-tool="bolt" title="가까운 건물로 이어지는 연쇄 번개 (0)">
+            <kbd>0</kbd>
+            <svg viewBox="0 0 86 68" class="art">
+              <path fill="#9886fd" d="M22 42C1 44 2 22 18 21Q17 8 33 10Q49-6 62 15C78 13 84 39 65 41Z" />
+              <path
+                fill="#d9d1ff"
+                stroke="none"
+                d="M11 27Q14 22 21 24Q19 12 35 14Q46 1 57 15Q44 10 39 21Q29 17 24 28Z"
+              />
+              <path fill="#ffd331" d="M44 21h18L48 36h12L31 65l7-21H26Z" />
+              <path stroke="#fffbd4" d="M45 26l-11 14h9l-2 6" />
+              <path fill="#beacff" d="M17 41l-6 10h7l-2 9 11-14h-7l3-5m47-1 7 10h-7l3 9-12-13h6l-3-5" /></svg
+            >연쇄 번개
+          </button>
+        </div>
+      </div>
+      <div id="toast" role="status"></div>
+      <div id="hoverName"></div>
+    </div>
+    <button id="showHud" hidden title="UI 다시 보기 (H)">UI 보기 (H)</button>
+    <dialog id="map" aria-labelledby="mapTitle">
+      <header>
+        <h2 id="mapTitle">창원시 전체 지도</h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <div id="mapStats">
+        <div class="stat-top">
+          <span id="cityPct">창원시 정복률 0.0%</span><span id="cityCounts">0 / 0동</span>
+        </div>
+        <div class="stat-track"><i id="cityBar"></i></div>
+        <div id="guChips"></div>
+      </div>
+      <div class="mapbody">
+        <div id="overview">
+          <canvas id="atlas"></canvas>
+          <div id="dots"></div>
+          <div class="mapnote">지도를 누르면 해당 위치로 이동해요</div>
+        </div>
+        <section>
+          <label
+            ><i data-icon="search"></i
+            ><input
+              id="filter"
+              type="search"
+              placeholder="지역 또는 건물 이름 검색"
+              aria-label="지역 또는 건물 이름 검색"
+              autocomplete="off"
+          /></label>
+          <div class="viewActions">
+            <button id="saveView"><i data-icon="star"></i>시점 저장</button>
+            <button id="shareView"><i data-icon="link"></i>링크 복사</button>
+          </div>
+          <div id="viewFeedback" role="status" hidden></div>
+          <input id="viewUrl" aria-label="시점 공유 링크" readonly hidden />
+          <div id="results"></div>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="settings">
+      <header>
+        <h2>설정과 조작법</h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <section class="helpbody">
+        <div class="how">
+          <strong>건물을 눌러 부숴보세요!</strong>
+          <p>
+            연속으로 부수면 콤보와 피해액이 올라가요. 숫자 키 1~9와 0으로 도시를 부수거나 4번 복구로 다시 세울
+            수 있어요.
+          </p>
+        </div>
+        <details class="guide">
+          <summary>조작법과 단축키</summary>
+          <div class="pairs">
+            <span>시점 전환</span><b>B</b><span>도구 선택</span><b>1 ~ 9 · 0</b><span>도구 범위</span
+            ><b>[ · ]</b><span>화면 이동</span><b>드래그 / 방향키</b><span>시점 회전 · 기울기</span
+            ><b>우클릭 드래그 / Q · E / 두 손가락</b><span>확대 · 축소</span><b>마우스 휠 / 핀치</b
+            ><span>연속 부수기</span><b>Shift + 드래그 / 길게 누르기</b><span>실행 취소</span><b>Ctrl + Z</b
+            ><span>따라가기 카메라</span><b>V</b><span>인증샷 · 타임어택</span><b>P · T</b
+            ><span>지도 · 화면 숨기기</span><b>M · H</b><span>슬로 모션 · 자동 회전</span><b>Space · C</b>
+          </div>
+        </details>
+        <div id="quality" role="group" aria-label="그래픽 품질">
+          <b>그래픽</b>
+          <div class="options">
+            <button data-quality="eco">절전</button><button data-quality="auto">자동</button
+            ><button data-quality="high">고화질</button>
+          </div>
+        </div>
+        <div id="weatherChoices" class="options" role="group" aria-label="날씨 선택">
+          <button data-weather="day"><i data-icon="sun"></i>낮</button>
+          <button data-weather="sunset"><i data-icon="sunset"></i>노을</button>
+          <button data-weather="night"><i data-icon="moon"></i>야경</button>
+          <button data-weather="rain"><i data-icon="rain"></i>비</button>
+        </div>
+        <div class="options">
+          <button id="pill">미션</button><button id="tags">지명</button
+          ><button id="shake">화면 흔들림</button>
+        </div>
+        <div class="options">
+          <button id="sim">가상 건물</button><button id="slow">슬로 모션</button
+          ><button id="rotate">자동 회전</button>
+        </div>
+        <div class="options"><button id="bgm">배경음악</button><button id="haptic">진동</button></div>
+        <div id="size">
+          <b>도구 범위</b>
+          <div class="options">
+            <button>작게</button><button class="on">보통</button><button>크게</button>
+          </div>
+        </div>
+        <button id="undo" class="wide">마지막 동작 취소</button>
+        <details>
+          <summary>지도 정보와 오픈소스 라이선스</summary>
+          <p id="info"></p>
+          <pre id="credits"></pre>
+        </details>
+      </section>
+    </dialog>
+    <dialog id="modes">
+      <header>
+        <h2>도전과 기록</h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <section class="helpbody">
+        <div class="rank-card" id="rankCard">
+          <div class="rank-top">
+            <span class="rank-badge" id="rankBadge">🔨 Lv.1</span>
+            <div class="rank-meta">
+              <strong id="rankTitle">견습 철거반</strong><span id="rankNext">다음 랭크까지 100동</span>
+            </div>
+          </div>
+          <div class="rank-track"><i id="rankBar"></i></div>
+        </div>
+        <div class="mode-tabs" role="tablist">
+          <button id="tabMissions" class="on" role="tab" aria-selected="true">도전 · 미션</button>
+          <button id="tabReport" role="tab" aria-selected="false">파괴 리포트</button>
+        </div>
+        <div id="panelMissions">
+          <section id="dailyCard"></section>
+          <div class="ta-card">
+            <div class="ta-head">
+              <strong>⏱ 60초 타임어택</strong><span id="taBestLabel">최고 기록 0점</span>
+            </div>
+            <p>60초 동안 최대한 많은 건물을 부수고 콤보를 이어가세요! (복구 도구 제한)</p>
+            <div class="ta-controls">
+              <select id="taLoc" aria-label="타임어택 시작 위치"></select>
+              <button id="startTA" class="on">60초 도전 시작!</button>
+            </div>
+          </div>
+          <div class="mission-head">
+            <strong>🏆 창원 정복 미션</strong><span id="missionCount">0 / 28 완료</span>
+          </div>
+          <div id="missionList"></div>
+        </div>
+        <div id="panelReport" hidden>
+          <div class="rep-sec">
+            <strong>🗺 5개 구 정복 현황</strong>
+            <div id="reportGu" class="rep-bars"></div>
+          </div>
+          <div class="rep-sec">
+            <strong>🌉 특수 랜드마크 파괴</strong>
+            <div id="reportSpecial" class="rep-special"></div>
+          </div>
+          <div class="rep-sec">
+            <strong>📊 주요 파괴 기록</strong>
+            <div id="reportGrid" class="ta-grid"></div>
+          </div>
+          <div class="rep-sec">
+            <strong>🧰 도구별 파괴 횟수</strong>
+            <div id="reportTools" class="rep-tools"></div>
+          </div>
+        </div>
+      </section>
+    </dialog>
+    <dialog id="taResult">
+      <header>
+        <h2>타임어택 결과</h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <section class="helpbody ta-result-body">
+        <div id="taNewBadge" hidden>🎉 NEW RECORD!</div>
+        <div class="ta-final"><b id="taFinalScore">0</b><span>점</span></div>
+        <div id="taFinalPlace"></div>
+        <div class="ta-grid">
+          <div><span>파괴한 건물</span><b id="taFinalBroken">0동</b></div>
+          <div><span>최대 콤보</span><b id="taFinalCombo">0콤보</b></div>
+          <div><span>추정 피해액</span><b id="taFinalDmg">0억원</b></div>
+          <div><span>최고 기록</span><b id="taFinalBest">0점</b></div>
+        </div>
+        <div class="options">
+          <button id="taSnap">인증샷 저장</button>
+          <button id="taRetry" class="on">다시 도전</button>
+          <button class="close">닫기</button>
+        </div>
+      </section>
+    </dialog>
+    <dialog id="share">
+      <header>
+        <h2>창원 부수기 인증샷</h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <section class="helpbody share-body">
+        <div class="options" id="photoType">
+          <button id="photoCard" class="on">기록 카드</button><button id="photoClean">풍경 원본</button>
+        </div>
+        <div class="share-frame"><img id="shareImg" alt="창원 부수기 인증샷 미리보기" /></div>
+        <div class="options">
+          <button id="dlSnap" class="on">PNG 다운로드</button>
+          <button id="copySnap">이미지 복사</button>
+          <button id="nativeShare" hidden>공유하기</button>
+        </div>
+      </section>
+    </dialog>
+    <dialog id="restart">
+      <header>
+        <h2>도시 초기화</h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <section class="helpbody">
+        <p>창원시의 건물을 복구할까요? 현재 주변 600m 구역만 복구하거나 도시 전체를 초기화할 수 있어요.</p>
+        <div class="options">
+          <button class="close">취소</button><button id="resetArea">현재 구역만 복구</button
+          ><button id="really" class="on">전체 복구</button>
+        </div>
+      </section>
+    </dialog>
+    <div id="load">
+      <svg class="loadArt" viewBox="0 0 240 110" aria-hidden="true" stroke-width="4">
+        <g stroke="#ecfbff" stroke-width="6"><path d="M16 56h37m-17-11h29M165 66h54m-35-10h18" /></g>
+        <path fill="#70c888" d="M14 101Q40 52 68 80Q98 23 134 90Q179 42 225 101Z" />
+        <path fill="#fffef7" d="M44 101V72H68V49H98V101ZM127 101V70H146V42H173V79H198V101Z" />
+        <path fill="#ffd23e" d="M89 101V65H119V85H138V101Z" />
+        <path stroke="#4373a3" stroke-dasharray="3 8" d="M78 60v35m9-35v35m69-42v42m8-42v42" />
+        <path d="M7 101h225M51 81h8m-8 10h8m123-2h7m-88-12h7m-7 11h7" />
+        <g class="comet">
+          <path fill="#ff6040" d="M104 33L126 9l-4 12L154 4l-17 22 10-2-21 22Z" />
+          <circle cx="114" cy="39" r="15" fill="#ff9c46" />
+          <path d="M105 38l6-6" stroke="#fff2ad" />
+        </g>
+      </svg>
+      <h2>창원 <em>부수기</em></h2>
+      <div><b></b></div>
+      <p>창원시를 불러오고 있어요</p>
+      <button id="retryLoad" hidden>다시 불러오기</button>
+    </div>
+    <script src="./assets/three.bc138621.min.js"></script>
+
+    <script src="./assets/{{APP}}"></script>
+  </body>
+</html>
