@@ -427,6 +427,8 @@ function addTrauma(amount, hitstopSec = 0, fovKick = 0) {
 function captureCanvasDataURL() {
   const ringVisible = aimRing.visible;
   const roofVisible = selectedShape?.visible;
+  const comboVisible = fusionRing?.visible;
+  if (fusionRing) fusionRing.visible = false;
   aimRing.visible = false;
   if (selectedShape) selectedShape.visible = false;
   try {
@@ -434,6 +436,7 @@ function captureCanvasDataURL() {
     return world.toDataURL('image/png');
   } finally {
     aimRing.visible = ringVisible;
+    if (fusionRing) fusionRing.visible = comboVisible;
     if (selectedShape) selectedShape.visible = roofVisible;
   }
 }
@@ -525,14 +528,10 @@ function initScene() {
   fx.ground = surface;
   fx.setSound(sfx);
   let lastBoltKick = -Infinity;
+  let lastKick = -Infinity;
   fx.onImpact = (t, x, y, z, r) => {
-    if (t === 'meteor') {
-      addTrauma(0.86, 0.048, 3.2);
-      flashLight(x, y + 28, z, 0xff862a, 420, Math.max(260, r * 3.4), 0.42);
-    } else if (t === 'quake') {
-      addTrauma(0.76, 0.035, 1.8);
-      flashLight(x, y + 18, z, 0xffa838, 260, Math.max(240, r * 2.2), 0.38);
-    } else if (t === 'bolt' || t === 'bolt_end') {
+    if (timeAttack.settling && t !== 'fusion') return;
+    if (t === 'bolt' || t === 'bolt_end') {
       const first = t === 'bolt';
       // Keep light on the struck block. Cap camera kicks during overlapping chains.
       if (clock - lastBoltKick > 0.28) {
@@ -541,26 +540,60 @@ function initScene() {
         if (first) vibrateImpact('bolt');
       }
       flashLight(x, y + 27, z, first ? 0xb9eaff : 0xc8a6ff, first ? 4100 : 2600, 155, first ? 0.38 : 0.32);
-    } else if (t === 'laser') {
-      addTrauma(0.6, 0.032, 2.4);
-      flashLight(x, y + 32, z, 0x4ef4ff, 340, Math.max(240, r * 4.2), 0.46);
-    } else if (t === 'singularity') {
-      addTrauma(0.95, 0.052, 4.4);
-      flashLight(x, y + 34, z, 0xd480ff, 480, Math.max(320, r * 3.6), 0.52);
-    } else if (t === 'smash') {
-      addTrauma(r > 30 ? 0.42 : 0.22, 0, r > 30 ? 0.9 : 0.35);
-      flashLight(x, y + 12, z, 0xffcf45, 140, Math.max(120, r * 4), 0.24);
-    } else if (t === 'vortex') {
-      addTrauma(0.38, 0, 0.6);
-    } else if (t === 'kaiju_step') {
-      addTrauma(0.34, 0, 0.55);
-      flashLight(x, y + 16, z, 0xff9640, 180, Math.max(160, r * 3), 0.26);
-    } else if (t === 'kaiju_breath') {
-      addTrauma(0.48, 0, 1.2);
-      flashLight(x, y + 36, z, 0x6cf0ff, 320, Math.max(240, r * 4), 0.42);
-    } else if (t === 'ufo_beam') {
-      addTrauma(0.18, 0, 0.25);
-      flashLight(x, y + 22, z, 0x36f4c9, 210, Math.max(180, r * 3.2), 0.28);
+      return;
+    }
+    // One impulse per impact, independent of building density. Rapid taps
+    // still light every contact, with a short cooldown on motion and haptics.
+    const kick = clock - lastKick > 0.16 || t === 'fusion' || t === 'singularity';
+    const pulse = (col, height, intensity, duration, amount, stop, fov) => {
+      flashLight(
+        x,
+        y + height,
+        z,
+        col,
+        intensity * (fx.reducedMotion ? 0.36 : 1),
+        Math.max(130, r * 2.6),
+        duration,
+      );
+      if (!kick || !amount) return;
+      lastKick = clock;
+      if (shake && !fx.reducedMotion) addTrauma(amount, stop, fov);
+      vibrateImpact(t);
+    };
+    switch (t) {
+      case 'smash':
+        pulse(0xffcc51, 18, 2100, 0.23, r > 30 ? 0.55 : 0.4, 0.012, r > 30 ? 1.25 : 0.75);
+        break;
+      case 'meteor':
+        pulse(0xff842a, 32, 6400, 0.48, 0.91, 0.045, 3.1);
+        break;
+      case 'quake':
+        pulse(0xffa838, 21, 3600, 0.44, 0.78, 0.028, 1.75);
+        break;
+      case 'vortex':
+        pulse(0x94deff, 30, 3200, 0.55, 0.46, 0, -0.85);
+        break;
+      case 'laser':
+        pulse(0x4ef4ff, 26, 3900, 0.25, 0.46, 0.012, 1.45);
+        break;
+      case 'singularity':
+        pulse(0xd480ff, 37, 7100, 0.54, 0.92, 0.05, 3.8);
+        break;
+      case 'fusion':
+        pulse(0xffefba, 33, 6200, 0.44, 0.88, 0.045, 3.4);
+        break;
+      case 'restore':
+        pulse(0x64ffca, 26, 2300, 0.68, 0, 0, 0);
+        break;
+      case 'kaiju_step':
+        pulse(0xff9640, 18, 2400, 0.29, 0.49, 0.012, 0.95);
+        break;
+      case 'kaiju_breath':
+        pulse(0x6cf0ff, 5, 3800, 0.42, 0.56, 0, 1.4);
+        break;
+      case 'ufo_beam':
+        pulse(0x36f4c9, 6, 2900, 0.31, 0.24, 0, -0.52);
+        break;
     }
   };
   fx.onBossStep = (x, z, r, tool) => {
@@ -794,13 +827,13 @@ function groundAt(px, pz, objects = true) {
 }
 // One transparent pass for range, pips, and the center marker. Pixel space
 // edge widths keep even small tools readable when zoomed out.
-function makeAimRing() {
+function makeAimRing(countdown = false) {
   const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     depthTest: false,
     toneMapped: false,
-    uniforms: { uTint: { value: new T.Color() }, uTime: skyUni.uTime },
+    uniforms: { uTint: { value: new T.Color() }, uTime: skyUni.uTime, uRemaining: { value: 1 } },
     vertexShader: `
    varying vec2 offset;
    void main(){
@@ -811,6 +844,7 @@ function makeAimRing() {
     fragmentShader: `
    varying vec2 offset;
    uniform vec3 uTint;
+   uniform float uRemaining;
    uniform float uTime;
    void main(){
     float r=length(offset);
@@ -824,6 +858,15 @@ function makeAimRing() {
                 *smoothstep(.82,.85,r)*(1.-smoothstep(1.05,1.07,r));
     float spot=(1.-smoothstep(.6*px,2.2*px,r));
     float fill=(.055+.12*smoothstep(.68,1.,r))*(1.-smoothstep(.99,1.,r));
+    ${
+      countdown
+        ? `float phase=fract(atan(offset.x,offset.y+.00001)/6.2831853+1.);
+    edge*=step(phase,uRemaining);
+    dash=step(phase,uRemaining);
+    fill*=.45;
+    spot=0.;`
+        : ''
+    }
     float light=max(spot,max(tick,dash*inner));
     vec3 color=mix(uTint,vec3(.009,.016,.04),max(0.,stroke-edge));
     color=mix(color,vec3(1.),light*.85);
@@ -955,7 +998,9 @@ function updateAim() {
   label.style.top = (hover.y < 44 ? hover.y + 20 : hover.y - 39) + 'px';
 }
 function tick(now) {
-  if (typeof challengePaused === 'function' && challengePaused()) {
+  const paused = challengePaused();
+  pauseFusionClock(paused || document.hidden || !!document.querySelector('dialog[open]'));
+  if (paused) {
     prev = now;
     requestAnimationFrame(tick);
     return;
@@ -967,11 +1012,9 @@ function tick(now) {
   advanceInput(dt);
   updateCamera(dt);
   refreshTiles();
-  let gameTime = dt * (slow ? 0.28 : 1);
-  if (hitstop > 0) {
-    hitstop = Math.max(0, hitstop - dt);
-    gameTime = 0;
-  }
+  const stopped = Math.min(dt, hitstop);
+  hitstop -= stopped;
+  const gameTime = timeAttack.settling ? dt : (dt - stopped) * (slow ? 0.28 : 1);
   processActions(gameTime);
   if (typeof advanceTrees === 'function') advanceTrees(gameTime);
   fx.update(gameTime);
@@ -1015,6 +1058,7 @@ function tick(now) {
   }
   waterTime.value = clock;
   updateAim();
+  updateFusionIndicator();
   showLabels();
   adjustHUD();
   renderer.render(scene, camera);

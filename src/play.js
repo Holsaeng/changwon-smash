@@ -126,8 +126,11 @@ function vibrateImpact(kind, isPylon = false) {
     else if (kind === 'singularity') navigator.vibrate([30, 25, 75]);
     else if (kind === 'meteor' || kind === 'quake') navigator.vibrate([55, 25, 40]);
     else if (kind === 'bolt') navigator.vibrate([24, 32, 42]);
-    else if (kind === 'kaiju') navigator.vibrate(45);
-    else if (kind === 'smash' && power === 2) navigator.vibrate(25);
+    else if (kind === 'kaiju' || kind === 'kaiju_step') navigator.vibrate(35);
+    else if (kind === 'kaiju_breath' || kind === 'fusion') navigator.vibrate([26, 28, 56]);
+    else if (kind === 'vortex') navigator.vibrate([12, 36, 26]);
+    else if (kind === 'ufo' || kind === 'laser') navigator.vibrate(14);
+    else if (kind === 'smash') navigator.vibrate(power === 2 ? 25 : 12);
   } catch {}
 }
 const MISSIONS = [
@@ -223,7 +226,13 @@ const MISSIONS = [
     val: () => stats.visitedStops.size,
   },
   { id: 'dailyMedal', title: '오늘의 도전에서 메달 획득', target: 1, val: () => dailyRecord.wins },
-  { id: 'ta30k', title: '타임어택 30,000점 돌파', target: 30000, val: () => stats.timeAttackBest },
+  {
+    id: 'ta30k',
+    title: '타임어택 30,000점 돌파',
+    target: 30000,
+    val: () =>
+      Math.max(stats.timeAttackBest, typeof fusionRecords === 'undefined' ? 0 : fusionRecords.legacyBest),
+  },
 ];
 function currentWeather() {
   return typeof weather !== 'undefined' ? weather : night ? 'night' : 'day';
@@ -241,6 +250,7 @@ function formatDamage(v) {
   return v.toLocaleString('ko-KR') + '억원';
 }
 function shakeHit(amount, hitstop = 0, fov = 0) {
+  if (!shake || fx?.reducedMotion) return;
   if (typeof addTrauma === 'function') addTrauma(amount, hitstop, fov);
   else impulse = Math.max(impulse, amount * 2.2);
 }
@@ -499,8 +509,10 @@ function applySpecialHit(x, z, r, usedTool, turn = null) {
     shout('🌉 마창대교 10개 구간 완전 붕괴!', true);
   }
   if (best) showCallout('💥 ' + best.name + ' 붕괴! (+' + (best.val || 10) + '억)');
-  shakeHit(hasPylon ? 0.95 : 0.72, hasPylon ? 0.055 : 0.035, hasPylon ? 2.6 : 1.5);
-  vibrateImpact(usedTool, hasPylon);
+  if (hasPylon) {
+    shakeHit(0.72, 0.035, 1.5);
+    vibrateImpact(usedTool, true);
+  }
   shadowDirty = true;
   setCount();
   checkMissions();
@@ -548,6 +560,7 @@ function applySpecialRestore(x, z, rBridge, rLandmark, silent = false, turn = nu
   return items.length;
 }
 function onBossDestroy(x, z, r, bossTool = 'kaiju') {
+  if (timeAttack.settling) return 0;
   const used = bossTool === 'ufo' ? 'ufo' : 'kaiju';
   const rad = Math.max(20, r || radii[used] || 70);
   const victims = [];
@@ -577,21 +590,24 @@ function onBossDestroy(x, z, r, bossTool = 'kaiju') {
     const y = surface(x, z);
     if (hitCount > 0) floating(x, y + 36, z, hitCount);
     if (bestNamed) showCallout(bestNamed);
-    shakeHit(used === 'kaiju' ? 0.52 : 0.28, used === 'kaiju' ? 0.018 : 0, used === 'kaiju' ? 1.1 : 0.5);
-    vibrateImpact(used);
     shadowDirty = true;
     mapDirty = true;
     setCount();
     checkMissions();
     saveState();
-  } else if (spHit) {
-    vibrateImpact(used);
   } else if (fallen) {
     saveState();
   }
   return hitCount + spHit;
 }
-function castAt(px, pz) {
+function castAt(px, pz, repeated = false) {
+  if (
+    timeAttack.settling ||
+    (timeAttack.active &&
+      timeAttack.lastTick != null &&
+      performance.now() - timeAttack.lastTick >= timeAttack.left * 1000)
+  )
+    return;
   if (document.querySelector('dialog[open]')) return;
   if (timeAttack.active && tool === 'restore') {
     shout('타임어택 중에는 복구를 쓸 수 없어요!');
@@ -608,6 +624,18 @@ function castAt(px, pz) {
   }
   let y = hit.special ? Math.max(surface(x, z), hit.y || 0) : surface(x, z);
   if (tool === 'kaiju' || tool === 'ufo') {
+    if (!repeated)
+      armFusion(tool, x, z, r, {
+        tool,
+        x,
+        y,
+        z,
+        count: 0,
+        total: 0,
+        changes: [],
+        specialHits: [],
+        restore: false,
+      });
     fx.cast(tool, x, y, z, r);
     lastCast = clock;
     if (tool === 'kaiju') stats.kaijuCasts++;
@@ -643,6 +671,7 @@ function castAt(px, pz) {
     popped: false,
     bestNamed: null,
   };
+  if (!repeated) armFusion(tool, x, z, r, turn);
   if (victims.length) {
     pushTurn(turn);
     // Each target occurs once. Index pending impacts before enqueueing a large wave.
@@ -690,31 +719,30 @@ function castAt(px, pz) {
   }
   if (changedTrees || (restore && turn.treeChanges?.length)) pushTurn(turn);
   if (turn.treeChanges?.length) saveState();
-  if (tool === 'smash') {
-    shakeHit(0.32, 0, 0);
-    if (power === 2) vibrateImpact('smash');
-  } else if (tool === 'laser') {
-    shakeHit(0.22, 0, 0);
-  } else if (tool === 'singularity') {
+  if (tool === 'singularity') {
     stats.blackholeCasts++;
     checkMissions();
-  } else if (tool === 'quake' || tool === 'meteor') {
-    if (!victims.length) vibrateImpact(tool);
   }
   let specialCount = 0;
   if (!restore) {
     if (tool === 'bolt') specialQueue.push({ time: BOLT_TIMING.strike, x, z, r: 20, tool, turn });
     else if (tool === 'meteor') specialQueue.push({ time: 0.48, x, z, r, tool, turn });
-    else if (tool === 'singularity') specialQueue.push({ time: 2.05, x, z, r, tool, turn });
+    else if (tool === 'singularity') specialQueue.push({ time: 2.15, x, z, r, tool, turn });
     else specialCount = applySpecialHit(x, z, r, tool, turn);
   } else {
     specialCount = applySpecialRestore(x, z, Math.max(r, 45), Math.max(r, 35), false, turn);
   }
+  if (restore && (specialCount || changedTrees || turn.treeChanges?.length)) signalRepair(turn);
   if (!victims.length && !specialCount && !changedTrees && !restore && tool === 'smash' && !actionHeld)
     shout('건물이나 지붕을 눌러 보세요');
   if (!victims.length && !specialCount && !turn.treeChanges?.length && restore && !actionHeld)
     shout('주변에 복구할 건물이나 나무가 없어요');
   hideHint();
+}
+function signalRepair(turn) {
+  if (turn.repaired) return;
+  turn.repaired = true;
+  fx.repairSuccess(turn.x, turn.y, turn.z);
 }
 function finishTurnCheck(turn) {
   if (turn.count > 0 && turn.count >= turn.total) {
@@ -732,6 +760,7 @@ function finishTurnCheck(turn) {
   }
 }
 function processActions(dt) {
+  if (typeof advanceFusions === 'function') advanceFusions(dt);
   if (combo && clock > comboUntil) {
     combo = 0;
     setCount();
@@ -773,18 +802,8 @@ function processActions(dt) {
       fx.breakBuilding(b, tool, x, z, combo);
       trackBreak(b, { tool });
       if (b.name && (!turn.bestNamed || (b.val || 0) > (turn.bestNamed.val || 0))) turn.bestNamed = b;
-      if (!turn.count && tool === 'meteor') {
-        shakeHit(0.85, 0.045, 2.2);
-        vibrateImpact('meteor');
-      } else if (!turn.count && tool === 'quake') {
-        shakeHit(0.75, 0.03, 1.5);
-        vibrateImpact('quake');
-      } else if (!turn.count && tool === 'singularity') {
-        shakeHit(0.95, 0.055, 2.8);
-        vibrateImpact('singularity');
-      } else if (tool === 'vortex') shakeHit(0.32, 0, 0);
-      else if (!turn.count && tool === 'laser') shakeHit(0.22, 0, 0);
     } else {
+      signalRepair(turn);
       fx.restoreBuilding(b);
       trackRestore(b);
       combo = 0;
@@ -808,6 +827,7 @@ function processActions(dt) {
 function undo() {
   if (timeAttack.active) return;
   const turn = historyTurns.pop();
+  if (typeof cancelFusion === 'function') cancelFusion(turn);
   if (!turn) {
     shout('취소할 동작이 없어요');
     updateUndoBtn();
@@ -890,6 +910,7 @@ function undo() {
   shout('마지막 동작을 취소했어요');
 }
 function clearCity(treeDamage) {
+  if (typeof clearFusions === 'function') clearFusions();
   resetAllTrees(treeDamage);
   for (let b of broken) toggle(b, false);
   for (let a of queue) a.b.pending = null;
@@ -923,6 +944,7 @@ function resetCity() {
 }
 function resetArea(radius = 600) {
   if (timeAttack.active) return;
+  cancelAreaFusions(cam.x, cam.z, radius);
   let targets = [];
   for (let b of broken) if (Math.hypot(b.x - cam.x, b.z - cam.z) <= radius) targets.push(b);
   let removedQ = 0;
@@ -1076,7 +1098,8 @@ function flushSave() {
         moodBroken: stats.moodBroken,
         maxMeteorHit: stats.maxMeteorHit,
         blackholeCasts: stats.blackholeCasts,
-        timeAttackBest: stats.timeAttackBest,
+        timeAttackBest:
+          typeof fusionRecords === 'undefined' ? stats.timeAttackBest : fusionRecords.legacyBest,
         kaijuCasts: stats.kaijuCasts,
         ufoCasts: stats.ufoCasts,
         bridgeZonesMax: stats.bridgeZonesMax,
@@ -1099,9 +1122,8 @@ function flushSave() {
       localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
     } catch (err) {
       if (err.name !== 'QuotaExceededError') throw err;
-      // Preserve the existing game save format on storage-constrained devices.
-      delete payload.treeDamage;
-      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+      // Leave the last intact city on disk, including its tree damage.
+      shout('저장 공간이 부족해 이전 도시를 유지했어요.');
     }
   } catch {}
 }
@@ -1219,6 +1241,7 @@ function loadSavedState() {
     if (typeof r.maxMeteorHit === 'number') stats.maxMeteorHit = r.maxMeteorHit;
     if (typeof r.blackholeCasts === 'number') stats.blackholeCasts = r.blackholeCasts;
     if (typeof r.timeAttackBest === 'number') stats.timeAttackBest = r.timeAttackBest;
+    if (typeof initFusionRecords === 'function') initFusionRecords();
     if (typeof r.kaijuCasts === 'number') stats.kaijuCasts = r.kaijuCasts;
     if (typeof r.ufoCasts === 'number') stats.ufoCasts = r.ufoCasts;
     if (typeof r.bridgeZonesMax === 'number') stats.bridgeZonesMax = r.bridgeZonesMax;
@@ -1262,7 +1285,10 @@ function loadSavedState() {
     setCount();
     checkMissions(true);
     mapDirty = shadowDirty = true;
-  } catch {}
+  } catch {
+  } finally {
+    if (typeof initFusionRecords === 'function') initFusionRecords();
+  }
 }
 function pan(dx, dy) {
   let scale = (2 * Math.tan((19 * pi) / 180) * cam.dist) / H(),
@@ -1384,7 +1410,7 @@ function initInput() {
       p.moved = true;
       let cd =
         tool === 'smash' ? 0.085 : tool === 'laser' ? 0.11 : tool === 'kaiju' || tool === 'ufo' ? 0.65 : 0.25;
-      if (clock - lastCast > cd) castAt(x, y);
+      if (clock - lastCast > cd) castAt(x, y, true);
     } else if (p.moved || Math.hypot(x - p.ox, y - p.oy) > 5) {
       p.moved = true;
       world.classList.add('grabbing');
@@ -1481,8 +1507,9 @@ function advanceInput(dt) {
     let p = pointers.values().next().value;
     let cd = tool === 'smash' ? 0.17 : tool === 'laser' ? 0.13 : 0.65;
     if (p.btn === 0 && !p.moved && clock - p.time > 0.41 && clock - lastCast > cd) {
+      const repeated = actionHeld;
       actionHeld = true;
-      castAt(p.x, p.y);
+      castAt(p.x, p.y, repeated);
     }
   }
 }

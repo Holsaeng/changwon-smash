@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createContext, Script } from 'node:vm';
 
-const scripts = ['play', 'challenge'].map((name) => {
+const scripts = ['fusion', 'play', 'records', 'challenge'].map((name) => {
   const url = new URL(`../src/${name}.js`, import.meta.url);
   return new Script(readFileSync(url, 'utf8'), { filename: url.pathname });
 });
@@ -12,7 +12,7 @@ const noop = () => {};
 
 // Only emulate the renderer/DOM boundary. In particular, closing a native
 // dialog delivers its close event after the retry handler has returned.
-function game() {
+function game(storage = new Map()) {
   const nodes = new Map();
   function $(selector) {
     if (!nodes.has(selector))
@@ -22,7 +22,9 @@ function game() {
           id: selector.slice(1),
           style: {},
           classList: { add: noop, remove: noop, toggle: noop },
-          append: noop,
+          append(child) {
+            this.lastChild = child;
+          },
           prepend: noop,
           remove: noop,
           setAttribute: noop,
@@ -71,11 +73,11 @@ function game() {
     setTimeout: noop,
     clearTimeout: noop,
     localStorage: {
-      getItem: () => g.saved,
-      setItem: (_, json) => {
-        g.saved = json;
-      },
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, json) => storage.set(key, json),
     },
+    clearFusions: noop,
+    settleFusions: () => false,
     tools: ['smash', 'meteor', 'vortex', 'restore', 'quake', 'laser', 'singularity', 'kaiju', 'ufo', 'bolt'],
     tool: 'smash',
     radii: {},
@@ -106,9 +108,13 @@ function game() {
     clamp: (v, min, max) => Math.min(max, Math.max(min, v)),
     infillReady: Promise.resolve(),
   });
+  Object.defineProperty(g, 'saved', {
+    get: () => storage.get('changwon_smash_v2'),
+    set: (json) => storage.set('changwon_smash_v2', json),
+  });
   for (const script of scripts) script.runInContext(g);
   new Script(
-    'Object.assign(globalThis, { timeAttack, dailyRecord, stats, broken, historyTurns, getPower: () => power })',
+    'Object.assign(globalThis, { timeAttack, dailyRecord, stats, broken, historyTurns, fusionRecords, getPower: () => power })',
   ).runInContext(g);
   g.smash = (id) => {
     g.toggle(buildings[id], true);
@@ -230,4 +236,170 @@ test('late building data does not overwrite repairs made during startup', () => 
   next.onInfillMerged();
   assert.equal(next.buildings[7].dead, false);
   assert.equal(next.buildings[499].dead, true);
+});
+
+test('a confirmed late hit scores once before results and does not leak into a retry', () => {
+  const g = game();
+  let remaining = 0;
+  g.clearFusions = () => {
+    remaining = 0;
+  };
+  g.settleFusions = (dt) => {
+    assert.ok(g.timeAttack.settling);
+    if (!remaining) return false;
+    remaining -= dt;
+    if (remaining > 0) return true;
+    g.smash(45);
+    g.recordFusion('firestorm');
+    return false;
+  };
+  g.startTimeAttack();
+  g.advanceChallenge();
+  g.now = 59900;
+  g.advanceChallenge();
+  remaining = 0.48;
+  g.now = 60000;
+  assert.equal(g.advanceChallenge(), false);
+  assert.ok(g.timeAttack.active && g.timeAttack.settling);
+  assert.match(g.timeAttack.progress.textContent, /마지막 공격/);
+  assert.equal(g.stats.timeAttackBest, 0);
+  assert.ok(!g.$('#taResult').open);
+  g.now = 60381;
+  g.advanceChallenge();
+  assert.equal(g.timeAttack.active, false);
+  assert.equal(g.timeAttack.settling, false);
+  assert.equal(g.timeAttack.broken, 1);
+  assert.equal(g.stats.timeAttackBest, 110);
+  assert.equal(g.$('#taResult').open, true);
+  g.retryChallenge();
+  assert.equal(g.timeAttack.broken, 0);
+  assert.equal(g.timeAttack.fusions.size, 0);
+  assert.equal(remaining, 0);
+});
+
+test('fusion mission counts distinct pairs per round and persists completed badges only', () => {
+  const storage = new Map();
+  const g = game(storage);
+  g.initFusionRecords();
+  assert.equal(g.recordFusion('unknown'), false);
+  assert.equal(g.recordFusion('firestorm'), true);
+  g.startTimeAttack();
+  assert.match(g.timeAttack.progress.textContent, /0 \/ 2/);
+  assert.equal(g.recordFusion('firestorm'), false);
+  g.recordFusion('firestorm');
+  assert.match(g.timeAttack.progress.textContent, /1 \/ 2/);
+  g.recordFusion('collapse');
+  assert.match(g.timeAttack.progress.textContent, /성공/);
+  g.stopTimeAttack(true);
+  assert.equal(g.fusionRecords.badge, false);
+  g.startTimeAttack();
+  assert.equal(g.timeAttack.fusions.size, 0);
+  g.recordFusion('firestorm');
+  g.recordFusion('fracture');
+  g.stopTimeAttack();
+  assert.match(g.$('#taFinalPlace').lastChild.textContent, /조합 마스터/);
+  assert.equal(g.stats.timeAttackBest, 0);
+  const next = game(storage);
+  next.initFusionRecords();
+  assert.equal(next.fusionRecords.badge, true);
+  assert.deepEqual(Array.from(next.fusionRecords.found), ['firestorm', 'collapse', 'fracture']);
+  next.startTimeAttack(1, next.dailyChallenge());
+  assert.equal(next.recordFusion('collision'), false);
+  assert.equal(next.timeAttack.fusions.size, 0);
+  assert.equal(next.timeAttack.progress, null);
+});
+
+test('older clients can update the legacy best without losing the new record or discoveries', () => {
+  const storage = new Map();
+  const g = game(storage);
+  g.saved = JSON.stringify({ r: { timeAttackBest: 31000 } });
+  g.loadSavedState();
+  assert.equal(g.stats.timeAttackBest, 0);
+  assert.equal(g.fusionRecords.legacyBest, 31000);
+  assert.equal(JSON.parse(storage.get('changwon_smash_fusions_v1')).legacyBest, 31000);
+  g.recordFusion('collision');
+  g.startTimeAttack();
+  g.smash(22);
+  g.stopTimeAttack();
+  assert.equal(g.stats.timeAttackBest, 110);
+  assert.equal(JSON.parse(g.saved).r.timeAttackBest, 31000);
+  for (const [legacy, expected] of [
+    [31000, 31000],
+    [33000, 33000],
+    [500, 33000],
+  ]) {
+    const next = game(storage);
+    next.saved = JSON.stringify({ r: { timeAttackBest: legacy } });
+    next.loadSavedState();
+    assert.equal(next.fusionRecords.legacyBest, expected);
+    assert.equal(next.stats.timeAttackBest, 110);
+    assert.deepEqual(Array.from(next.fusionRecords.found), ['collision']);
+  }
+});
+
+test('a late meteor breaks the outer ring once, excludes automatic attacks, and then closes the round', () => {
+  const g = game();
+  for (const name of ['targeting', 'fusion-play']) {
+    new Script(readFileSync(new URL('../src/' + name + '.js', import.meta.url), 'utf8')).runInContext(g);
+  }
+  const city = g.buildings.slice(0, 3);
+  [10, 180, 220].forEach((x, i) => Object.assign(city[i], { x, z: 0 }));
+  const effects = [];
+  Object.assign(g, {
+    styleBuilding: noop,
+    surface: () => 0,
+    groundAt: () => ({ x: 0, z: 0 }),
+    nearby: (x, z, r, visit) => city.forEach(visit),
+    pointIn: () => false,
+    floating: noop,
+    hideHint: noop,
+    destroyTreesInRadius: () => 0,
+  });
+  Object.assign(g.fx, { cast: noop, breakBuilding: noop, fusion: (id) => effects.push(id) });
+  g.modifyPower(1, true);
+  g.startTimeAttack();
+  g.advanceChallenge();
+  g.now = 57000;
+  g.advanceChallenge();
+  g.tool = 'vortex';
+  g.castAt(0, 0);
+  g.now = 59900;
+  g.advanceChallenge();
+  g.processActions(2.9);
+  assert.deepEqual(
+    city.map((b) => b.dead),
+    [true, false, false],
+  );
+  g.tool = 'meteor';
+  g.castAt(0, 0);
+  for (let i = 0; i < 20 && g.timeAttack.active; i++) {
+    g.now += 100;
+    g.advanceChallenge();
+    if (!g.timeAttack.active) break;
+    assert.equal(g.onBossDestroy(220, 0, 50), 0);
+    g.processActions(0.1);
+  }
+  assert.equal(g.timeAttack.active, false);
+  assert.deepEqual(effects, ['firestorm']);
+  assert.deepEqual(
+    city.map((b) => b.dead),
+    [true, true, false],
+  );
+  assert.equal(g.timeAttack.broken, 2);
+  assert.equal(g.stats.timeAttackBest, 320);
+  g.retryChallenge();
+  g.processActions(1);
+  assert.equal(g.timeAttack.broken, 0);
+  assert.deepEqual(effects, ['firestorm']);
+});
+
+test('a full storage quota keeps the existing city and shows a warning', () => {
+  const g = game();
+  g.saved = 'untouched';
+  g.localStorage.setItem = () => {
+    throw new DOMException('full', 'QuotaExceededError');
+  };
+  g.recordFusion('collision');
+  assert.equal(g.saved, 'untouched');
+  assert.match(g.$('#toast').textContent, /저장하지 못했어요/);
 });

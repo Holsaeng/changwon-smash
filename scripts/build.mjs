@@ -3,12 +3,12 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unli
 import { createHash } from 'node:crypto';
 import { Script } from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { bundleEffects } from './effects.mjs';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const read = (name) => readFileSync('src/' + name, 'utf8').replace(/\r\n/g, '\n');
 const hash = (data) => createHash('sha256').update(data).digest('hex').slice(0, 12);
 const scripts = [
-  'effects',
   'traffic',
   'bridge',
   'landmarks',
@@ -17,19 +17,24 @@ const scripts = [
   'buildings',
   'scene',
   'targeting',
+  'fusion',
+  'fusion-play',
+  'records',
   'play',
   'challenge',
   'hud',
   'views',
+  'fusion-hud',
 ];
 const pack = JSON.parse(read('pack.json'));
 const js = [
   'const PACK = ' + JSON.stringify(pack) + ';',
+  bundleEffects(read),
   ...scripts.map((name) => read(name + '.js')),
   'main();',
 ].join('\n;\n');
 new Script(js);
-const style = ['style', 'interface', 'challenge'].map((name) => read(name + '.css')).join('\n');
+const style = ['style', 'interface', 'challenge', 'fusion'].map((name) => read(name + '.css')).join('\n');
 const app = 'app.' + hash(js) + '.js',
   css = 'style.' + hash(style) + '.css';
 const html = read('index.html').replace('{{APP}}', app).replace('{{STYLE}}', css);

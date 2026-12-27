@@ -107,6 +107,46 @@
 #hud.timed:has(#toast.show) #callout {
   opacity: 0;
 }
+/* A second row keeps the objective readable even with a seven-digit score. */
+#hud.timed:not(.daily) #taHud {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  width: max-content;
+  row-gap: 3px;
+}
+#hud.timed:not(.daily) :is(#toast, #callout) {
+  top: calc(var(--timer-top) + 77px);
+}
+#fusionProgress {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: #c6dcff;
+  font-size: 12px;
+  line-height: 16px;
+}
+#fusionProgress.won {
+  color: var(--sun);
+}
+.fusion-result {
+  display: block;
+  width: fit-content;
+  margin: 8px auto 0;
+  border-radius: 20px;
+  padding: 4px 12px;
+  font-size: 13px;
+  background: #e1eaf6;
+  color: #334764;
+}
+.fusion-result.won {
+  color: var(--ink);
+  background: var(--sun);
+  box-shadow: 0 2px var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  #taHud.urgent {
+    animation: none;
+  }
+}
 #dailyProgress {
   display: flex;
   align-items: center;

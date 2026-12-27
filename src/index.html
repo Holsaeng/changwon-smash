@@ -119,6 +119,7 @@
       <div id="dock">
         <div id="toolInfo">
           <div id="hint"></div>
+          <div id="fusionCue" hidden><b></b><div></div></div>
           <div id="dockSize" role="group" aria-label="도구 범위">
             <button id="expandTools" title="전체 도구 펼치기" aria-expanded="false" aria-controls="tools">
               <i data-icon="grid"></i></button
@@ -425,12 +426,13 @@
             <div class="ta-head">
               <strong>⏱ 60초 타임어택</strong><span id="taBestLabel">최고 기록 0점</span>
             </div>
-            <p>60초 동안 최대한 많은 건물을 부수고 콤보를 이어가세요! (복구 도구 제한)</p>
+            <p>서로 다른 조합 2개를 성공하면 배지를 받아요. 도전 중에는 복구가 잠겨요.</p>
             <div class="ta-controls">
               <select id="taLoc" aria-label="타임어택 시작 위치"></select>
               <button id="startTA" class="on">60초 도전 시작!</button>
             </div>
           </div>
+          <section id="fusionBook" aria-label="조합 도감"></section>
           <div class="mission-head">
             <strong>🏆 창원 정복 미션</strong><span id="missionCount">0 / 28 완료</span>
           </div>

@@ -1,5 +1,5 @@
 // Daily rounds borrow the renderer, but keep a separate city and leaderboard.
-const timeAttack = { active: false, daily: null, stopIdx: -1 };
+const timeAttack = { active: false, daily: null, stopIdx: -1, settling: false };
 let challengeSnapshot = null;
 const dailyRecord = { day: 0, score: 0, broken: 0, wonDay: 0, streak: 0, wins: 0 };
 const dailyTools = [
@@ -171,6 +171,29 @@ function updateDailyProgress(daily, count) {
     if (tier === 3) launchFireworks();
   }
 }
+function updateFusionProgress() {
+  const { progress, fusions, settling } = timeAttack;
+  if (!progress) return;
+  const done = fusions.size >= fusionGoal;
+  progress.classList.toggle('won', done);
+  progress.textContent = settling
+    ? '마지막 공격 반영 중…'
+    : done
+      ? '★ 조합 미션 성공!'
+      : '서로 다른 조합 사용  ' + fusions.size + ' / ' + fusionGoal;
+}
+function showFusionResult() {
+  const count = timeAttack.fusions.size;
+  const badge = document.createElement('strong');
+  badge.classList.add('fusion-result');
+  if (count >= fusionGoal) {
+    badge.classList.add('won');
+    badge.textContent = '★ 조합 마스터 · ' + count + '종 성공';
+  } else {
+    badge.textContent = '조합 미션 · ' + count + ' / ' + fusionGoal + '종';
+  }
+  $('#taFinalPlace').append(badge);
+}
 function updateTimeAttackUI() {
   const { left, duration, daily, broken } = timeAttack;
   const display = (Math.ceil(left * 10) / 10).toFixed(1);
@@ -195,6 +218,17 @@ function syncRoundControls() {
   $('#hud').classList.toggle('daily', active && !!daily);
   $('#dailyProgress')?.remove();
   if (active && daily) createDailyProgress(daily);
+  timeAttack.progress?.remove();
+  timeAttack.progress = null;
+  $('#taStop').disabled = false;
+  if (active && !daily) {
+    const progress = document.createElement('span');
+    progress.id = 'fusionProgress';
+    progress.setAttribute('aria-live', 'polite');
+    $('#taHud').append(progress);
+    timeAttack.progress = progress;
+    updateFusionProgress();
+  }
   for (const btn of $$('.tool')) {
     btn.disabled = active && (daily ? btn.dataset.tool !== daily.kind : btn.dataset.tool === 'restore');
   }
@@ -208,6 +242,7 @@ function startTimeAttack(stopIdx = -1, daily = null) {
   $('#taResult').close();
   if ($('#hud').hidden) toggleHud(false);
   if (!daily) restoreChallengeCity();
+  clearFusions();
   // Finish pending impacts before arming the timer. A pre-cast cannot score twice.
   if (!challengeSnapshot) processActions(Infinity);
   if (daily) enterChallengeCity(daily);
@@ -217,6 +252,8 @@ function startTimeAttack(stopIdx = -1, daily = null) {
   const duration = daily ? 30 : 60;
   Object.assign(timeAttack, {
     active: true,
+    settling: false,
+    fusions: new Set(),
     resultOpen: false,
     daily,
     stopIdx,
@@ -252,7 +289,25 @@ function advanceChallenge() {
   const elapsed = (now - (timeAttack.lastTick ?? now)) / 1000;
   timeAttack.lastTick = now;
   timeAttack.left = Math.max(0, timeAttack.left - elapsed);
-  if (timeAttack.left <= 0) {
+  // Subtracting 59.9 then 0.1 seconds can leave a fractional nanosecond.
+  if (timeAttack.left < 1e-9) {
+    timeAttack.left = 0;
+    if (!timeAttack.daily) {
+      if (!timeAttack.settling) {
+        timeAttack.settling = true;
+        pointers.clear();
+        keys.clear();
+        actionHeld = false;
+        $('#taStop').disabled = true;
+        updateFusionProgress();
+      }
+      // Pending fusion hits still belong to this round. Disable fresh input
+      // and automatic attacks until the last confirmed impact is displayed.
+      if (settleFusions(elapsed)) {
+        updateTimeAttackUI();
+        return false;
+      }
+    }
     stopTimeAttack();
     return false;
   }
@@ -263,6 +318,8 @@ function stopTimeAttack(aborted = false) {
   if (!timeAttack.active) return;
   const { daily, broken } = timeAttack;
   timeAttack.active = false;
+  timeAttack.settling = false;
+  clearFusions();
   pointers.clear();
   keys.clear();
   actionHeld = false;
@@ -270,6 +327,10 @@ function stopTimeAttack(aborted = false) {
   syncRoundControls();
   if (!daily) fx.clear();
   if (aborted) {
+    if (!daily) {
+      for (const event of queue) event.b.pending = null;
+      queue.length = specialQueue.length = 0;
+    }
     restoreChallengeCity();
     saveState(true);
     shout('도전을 중단했어요');
@@ -279,7 +340,12 @@ function stopTimeAttack(aborted = false) {
   const isNew = daily
     ? registerDailyResult(daily.day, score, broken, daily.targets[0])
     : score > stats.timeAttackBest;
-  if (!daily && isNew) stats.timeAttackBest = score;
+  if (!daily) {
+    if (isNew) stats.timeAttackBest = score;
+    const earned = timeAttack.fusions.size >= fusionGoal && !fusionRecords.badge;
+    if (earned) fusionRecords.badge = true;
+    if (isNew || earned) saveFusionRecords();
+  }
   checkMissions();
   saveState(true);
   $('#taResult h2').textContent = daily ? '오늘의 도전 결과' : '타임어택 결과';
@@ -292,7 +358,10 @@ function stopTimeAttack(aborted = false) {
     },
     { once: true },
   );
-  if (!daily) return;
+  if (!daily) {
+    showFusionResult();
+    return;
+  }
   const tier = daily.targets.filter((n) => broken >= n).length;
   const reward = tier ? medalNames[tier] + ' 달성!' : '동메달까지 ' + (daily.targets[0] - broken) + '동';
   $('#taFinalPlace').textContent = timeAttack.place + ' · ' + daily.label + ' · ' + reward;

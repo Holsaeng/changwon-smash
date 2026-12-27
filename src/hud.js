@@ -250,6 +250,8 @@ function renderReport() {
       ['누적 파괴 건물', Math.max(broken.size, stats.totalBrokenEver).toLocaleString('ko-KR') + '동'],
       ['누적 최고 피해액', formatDamage(Math.max(totalDamage, stats.totalDamageBest))],
       ['타임어택 최고점', stats.timeAttackBest.toLocaleString('ko-KR') + '점'],
+      ['조합 도입 전 최고점', fusionRecords.legacyBest.toLocaleString('ko-KR') + '점'],
+      ['발견한 조합', fusionRecords.found.length + ' / ' + Object.keys(FUSIONS).length],
       ['방문 명소', stats.visitedStops.size + ' / ' + stops.length],
       ['완료 미션', stats.completedMissions.size + ' / ' + MISSIONS.length],
     ];
@@ -269,6 +271,7 @@ function renderReport() {
   }
 }
 function renderModes() {
+  renderFusionBook();
   renderDaily();
   renderRankCard();
   $('#taBestLabel').textContent = '최고 기록 ' + stats.timeAttackBest.toLocaleString('ko-KR') + '점';

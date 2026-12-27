@@ -378,7 +378,11 @@
       this.pair(x, y, z, x, y, z, white, 0, 0);
     }
     ring(x, y, z, r, w, c, a, offset = 0, sweep = TAU, slope = 0) {
-      const segments = Math.max(12, Math.ceil((56 * sweep) / TAU));
+      if (a <= 0.002 || r <= 0) return;
+      // Preserve space for later casts. Never leave a clipped ring at the cap.
+      const steps = this.n > this.pos.count * 0.6 ? 24 : 56;
+      const segments = Math.max(12, Math.ceil((steps * sweep) / TAU));
+      if (this.n + 2 * segments + 6 > this.pos.count) return;
       for (let i = 0; i <= segments; i++) {
         const t = i / segments,
           ang = offset + sweep * t;
@@ -902,10 +906,8 @@
             sp,
           );
       } else if (kind === 'restore') {
-        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-          this.note('sine', f * 0.986, f, 0.139, 0.55, 0.063 * i, 0.012, 0.8, sp);
-          this.note('sine', f * 2, f * 2.008, 0.028, 0.24, 0.063 * i, 0.002, 0.8, sp);
-        });
+        // The scan can miss. Reserve the resolving chime for repairSuccess().
+        this.note('bandpass', 390, 2100, 0.16, 0.28, 0, 0.065, 1.8, sp);
       } else if (kind === 'crack' && this.ctx.currentTime > this.nextCrack) {
         this.nextCrack = this.ctx.currentTime + rand(0.055, 0.118);
         const vol = meta && meta.vol ? meta.vol : 1;
@@ -979,6 +981,7 @@
       this.ground = null;
       this.onImpact = null;
       this.onBossStep = null;
+      this.activeWells = [];
       this.activeBeams = [];
       this.reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       this.isDark = false;
@@ -986,12 +989,14 @@
       this.audio = new AudioFX();
       this.audio.camera = camera;
       this.casts = new Pool(28);
+      // A combination must never recycle a boss, pending meteor or other live cast.
+      this.fusions = new Pool(6);
       this.pieces = new Pool(2250);
       this.puffs = new Pool(520);
       this.stars = new Pool(660);
       this.scans = new Pool(96);
       this.decals = new Pool(192);
-      this.pools = [this.casts, this.pieces, this.puffs, this.stars, this.scans, this.decals];
+      this.pools = [this.casts, this.fusions, this.pieces, this.puffs, this.stars, this.scans, this.decals];
       const solid = new T.MeshLambertMaterial();
       const glow = new T.MeshBasicMaterial({
         blending: T.AdditiveBlending,
@@ -1475,6 +1480,7 @@
       c.t = 0;
       c.hit = false;
       c.seed = rand(0, TAU);
+      c.impactState = null;
       c.dx = -1.64 * e[0] - 0.79 * e[8];
       c.dz = -1.64 * e[2] - 0.79 * e[10];
       if (tool === 'bolt') {
@@ -1491,6 +1497,7 @@
         if (this.onImpact) this.onImpact('smash', x, y, z, r);
       } else if (tool === 'restore') {
         this.bless(x, y, z, r, 27);
+        this.onImpact?.('restore', x, y, z, r);
         const r2 = r * r;
         for (const d of this.decals.live)
           if ((d.x - x) ** 2 + (d.z - z) ** 2 <= r2) d.life = Math.min(d.life, d.t + 0.6);
@@ -2207,73 +2214,6 @@
         );
       }
     }
-    vortex(c) {
-      const t = c.t,
-        x = c.x,
-        z = c.z,
-        y = c.y + 2,
-        a = c.seed + t * 7.3;
-      const fade = smooth(t * 6) * (1 - smooth((t - 1.47) / 0.79));
-      const r = c.r * (0.42 + 0.58 * fade),
-        h = r * 1.04;
-      for (let j = 0; j < 4; j++) {
-        this.strips.ring(
-          x,
-          y,
-          z,
-          r * (0.36 + 0.19 * j),
-          r * (0.064 + 0.024 * j),
-          j % 2 ? violet : lilac,
-          fade * 0.86,
-          a + j * 1.7,
-          3.65,
-          0.089 * r,
-        );
-      }
-      for (let j = 0; j < 6; j++) {
-        for (let i = 0; i <= 61; i++) {
-          const f = i / 61,
-            a0 = a + (j * TAU) / 6 - 10 * f;
-          const radius = r * (0.08 + 0.38 * f * f + 0.027 * (j % 3));
-          const dx = Math.cos(a0),
-            dz = Math.sin(a0);
-          const px = x + radius * dx + 0.078 * r * f * Math.sin(a * 0.37 - f * 5);
-          const pz = z + radius * dz + 0.078 * r * f * Math.cos(a * 0.37 - f * 5);
-          const w = 0.051 + 0.082 * f,
-            py = y + h * f;
-          if (i === 0) this.strips.start(px, py, pz);
-          const k = Math.sin(f * Math.PI) ** 0.44;
-          this.strips.pair(
-            px,
-            py,
-            pz,
-            px + w * r * dx,
-            py + h * w,
-            pz + w * r * dz,
-            j % 3 === 0 ? white : j % 2 ? violet : lilac,
-            fade * k * 0.88,
-            0,
-          );
-        }
-        this.strips.end();
-      }
-      for (let j = 0; j < 43; j++) {
-        const f = (j * 0.618 + t * 0.71) % 1,
-          a0 = a + j * 2.4 - f * 5;
-        const radius = r * (0.11 + 0.45 * f * f + 0.043 * (j % 3));
-        const w = r * (0.12 + 0.13 * f);
-        this.puffMesh.add(
-          x + Math.cos(a0) * radius,
-          y + h * f,
-          z + Math.sin(a0) * radius,
-          w,
-          w * 0.87,
-          1,
-          j % 3 === 0 ? violet : lilac,
-          fade * Math.sin(f * Math.PI) * 0.5,
-        );
-      }
-    }
     quake(c) {
       const t = c.t,
         x = c.x,
@@ -2503,132 +2443,6 @@
       if (elapsed < (c.arcs.length - 1) * step + 0.59) return true;
       c.arcs = c.forks = c.crown = null;
       return false;
-    }
-    laser(c) {
-      const t = c.t,
-        x = c.x,
-        y = c.y,
-        z = c.z,
-        r = c.r;
-      const env = smooth(t * 12) * (1 - smooth((t - 0.92) / 0.63));
-      if (env <= 0.001) return;
-      const pulse = 1 + 0.14 * Math.sin(t * 42);
-      const beamR = Math.max(4, r * 0.22) * env * pulse,
-        topY = y + 1150;
-      const segs = 12;
-      // Outer cyan ion column
-      for (let i = 0; i <= segs; i++) {
-        const ang = c.seed + t * 2.4 + (TAU * i) / segs;
-        const dx = Math.cos(ang) * beamR,
-          dz = Math.sin(ang) * beamR;
-        if (!i) this.strips.start(x + dx, topY, z + dz);
-        this.strips.pair(x + dx, topY, z + dz, x + dx, y, z + dz, i % 2 ? cyan : ice, 0.68 * env, 0.88 * env);
-      }
-      this.strips.end();
-      // Inner blazing white core
-      const coreR = beamR * 0.44;
-      for (let i = 0; i <= 8; i++) {
-        const ang = -t * 3.1 + (TAU * i) / 8;
-        const dx = Math.cos(ang) * coreR,
-          dz = Math.sin(ang) * coreR;
-        if (!i) this.strips.start(x + dx, topY, z + dz);
-        this.strips.pair(x + dx, topY, z + dz, x + dx, y, z + dz, white, 0.95 * env, 0.98 * env);
-      }
-      this.strips.end();
-      // Concentric ground burn rings & rising plasma flares
-      for (let j = 0; j < 3; j++) {
-        const u = (t * 1.9 + j * 0.33) % 1;
-        const rad = r * (0.2 + u * 0.95);
-        this.strips.ring(
-          x,
-          y + 1.8 + j * 0.4,
-          z,
-          rad,
-          rad * 0.14,
-          j ? cyan : ice,
-          (1 - u) * env * 0.92,
-          0,
-          TAU,
-          r * 0.06,
-        );
-      }
-      const w = beamR * 2.4;
-      this.fire.add(x, y + w * 0.28, z, w, w * 1.1, w, white);
-      this.fire.add(x, y + w * 0.32, z, w * 1.55, w * 1.55, w * 1.55, cyan);
-      for (let i = 0; i < 10; i++) {
-        const k = (t * 2.4 + i * 0.1) % 1,
-          ang = i * 2.399 + t * 5;
-        const dist = beamR * (1.1 + k * 1.6),
-          py = y + k * r * 2.4;
-        axis.set(Math.cos(ang) * 0.35, 1, Math.sin(ang) * 0.35).normalize();
-        quat.setFromUnitVectors(up, axis);
-        const s = beamR * 0.32 * (1 - k);
-        scale.set(s, s * 5.5, s);
-        matrix.compose(axis.set(x + Math.cos(ang) * dist, py, z + Math.sin(ang) * dist), quat, scale);
-        this.flares.push(i % 2 ? cyan : white);
-      }
-    }
-    singularity(c) {
-      const t = c.t,
-        x = c.x,
-        z = c.z,
-        r = c.r,
-        cy = (c.cy = c.y + Math.max(24, r * 0.24));
-      const u = sat(t / 2.15),
-        grow = smooth(t * 3.2) * (1 + 0.28 * u);
-      const coreR = Math.max(9, r * 0.14) * grow;
-      // Pitch-black rotating event horizon core surrounded by bright accretion rings
-      matrix
-        .makeRotationFromEuler(rot.set(t * 2.1, t * 3.4, t * 1.7))
-        .scale(scale.set(coreR * 2.15, coreR * 2.15, coreR * 2.15))
-        .setPosition(x, cy, z);
-      this.rocks.push(obsidian);
-      // Glowing photon halo & accretion disc rings
-      this.strips.ring(x, cy, z, coreR * 1.45, coreR * 0.34, white, 0.96 * grow, t * 5.2, TAU);
-      this.strips.ring(
-        x,
-        cy + 0.4,
-        z,
-        coreR * 2.85,
-        coreR * 0.72,
-        magenta,
-        0.88 * grow,
-        -t * 3.2,
-        TAU,
-        coreR * 0.22,
-      );
-      this.strips.ring(
-        x,
-        cy - 0.4,
-        z,
-        coreR * 4.4,
-        coreR * 0.88,
-        gold,
-        0.72 * grow,
-        t * 2.1,
-        TAU,
-        -coreR * 0.24,
-      );
-      // Inward-spiraling gravity streams
-      for (let j = 0; j < 6; j++) {
-        const baseA = c.seed + (j * TAU) / 6 + t * 4.6;
-        for (let i = 0; i <= 26; i++) {
-          const f = i / 26,
-            rad = coreR * 1.4 + r * 0.88 * (1 - f) * (1 - u * 0.35);
-          const ang = baseA + f * 5.8;
-          const px = x + Math.cos(ang) * rad,
-            pz = z + Math.sin(ang) * rad;
-          const py = cy + Math.sin(ang * 2 + j) * r * 0.12 * (1 - f);
-          if (!i) this.strips.start(px, py, pz);
-          const w = coreR * (0.12 + 0.22 * f),
-            a = Math.sin(f * Math.PI) * 0.78 * grow;
-          this.strips.pair(px, py, pz, px, py + w, pz, j % 3 === 0 ? gold : j % 2 ? magenta : lilac, a, 0);
-        }
-        this.strips.end();
-      }
-      // Ground gravity distortion ring
-      const pullR = r * (1.12 - 0.78 * ((t * 1.35) % 1));
-      this.strips.ring(x, c.y + 2, z, pullR, r * 0.065, violet, 0.72 * grow);
     }
     blastFromSingularity(c) {
       const a = this.pieces.live,
@@ -3006,7 +2820,7 @@
         );
       }
       // Glowing neon-magenta dorsal spines (shift vivid violet/cyan during Atomic Breath!)
-      const spineCol = chargeGlow > 0.25 ? (Math.sin(c.t * 28) > 0 ? cyan : magenta) : neonPink;
+      const spineCol = chargeGlow > 0.25 ? cyan : neonPink;
       const spinePulse = 1 + chargeGlow * 0.55 + 0.14 * Math.sin(c.t * 8);
       for (let k = 0; k < 7; k++) {
         const sy = (54 - k * 5.6) * s + bob,
@@ -3093,6 +2907,7 @@
           this.dust(bx, by + 3, bz, rand(-12, 12), rand(12, 26), rand(-12, 12), 22, 1.1, violet);
         }
       }
+      drawStompAndBreath(this, c, s, gy, bob, breathFrac, chargeGlow);
       return true;
     }
     drawUfo(c) {
@@ -3126,6 +2941,9 @@
         pz = c.z,
         s = sc;
       const beamR = Math.max(22, c.r * 0.72) * s;
+      c.uy = uy;
+      c.beamR = beamR;
+      this.activeBeams.push(c);
       // Trigger tractor beam destruction every ~0.42s
       if (c.t < life - 0.8) {
         c.stepTimer -= dt;
@@ -3212,24 +3030,7 @@
         );
       }
       this.strips.end();
-      // Ascending tractor beam energy rings
-      for (let j = 0; j < 4; j++) {
-        const u = (c.t * 1.35 + j * 0.25) % 1;
-        const ry = c.y + 2 + u * (uy - c.y - 6);
-        const rr = botR * (1 - u) + topR * u;
-        this.strips.ring(
-          px,
-          ry,
-          pz,
-          rr,
-          rr * 0.12,
-          j % 2 ? cyan : emerald,
-          Math.sin(u * Math.PI) * 0.68 * s,
-          c.t * 2.5 + j,
-          TAU,
-        );
-      }
-      this.strips.ring(px, c.y + 1.6, pz, botR * 1.08, botR * 0.16, emerald, 0.76 * s, -c.t * 3.2, TAU);
+      drawTractorWake(this, c, uy, s, topR, botR);
       this.shadows.add(px, c.y + 0.24, pz, 48 * s, 48 * s, 1, shadow, 0.28 * s);
       return true;
     }
@@ -3291,6 +3092,7 @@
       if (c.tool === 'firework') return this.drawFirework(c);
       if (c.tool === 'smash') {
         this.impact(c, c.t, false);
+        drawSmashAccent(this, c);
         return c.t < 0.49;
       }
       if (c.tool === 'chain') {
@@ -3336,6 +3138,7 @@
           }
           this.impact(c, c.t - 0.48, true);
         }
+        drawMeteorAccent(this, c);
         return c.t < 1.33;
       }
       if (c.tool === 'vortex') {
@@ -3344,6 +3147,7 @@
       }
       if (c.tool === 'quake') {
         this.quake(c);
+        drawQuakeAccent(this, c);
         return c.t < 2.1;
       }
       if (c.tool === 'laser') {
@@ -3364,16 +3168,11 @@
             }
             if (this.onImpact) this.onImpact('singularity', c.x, c.y, c.z, c.r);
           }
-          this.impact(c, c.t - 2.15, true, magenta);
+          this.singularityRelease(c);
         }
         return c.t < 3.1;
       }
-      const t = c.t / 0.67,
-        s = c.r * easeOut(t) * 1.1,
-        a = 1 - smooth(t);
-      this.strips.ring(c.x, c.y + 1, c.z, s, s * 0.16, mint, a, 0, TAU, s * 0.3);
-      this.strips.ring(c.x, c.y + 2, c.z, s, s * 0.045, white, a);
-      return t < 1;
+      return drawRepairWave(this, c);
     }
     update(dt) {
       this.dt = Math.max(0, Math.min(0.12, dt));
@@ -3382,17 +3181,14 @@
       this.strips.n = 0;
       for (const b of this.batches) b.mesh.count = 0;
       for (const pool of this.pools) for (const p of pool.live) p.t += this.dt;
-      this.activeWells = [];
-      this.activeBeams = [];
+      this.activeWells.length = this.activeBeams.length = 0;
       for (const c of this.casts.live) {
         if (c.tool === 'singularity' && c.t < 2.15) {
           c.cy = c.y + Math.max(24, c.r * 0.24);
           this.activeWells.push(c);
-        } else if (c.tool === 'ufo' && c.t < (c.life || 18)) {
-          const uy = c.y + 95 + Math.sin(c.t * 2.4) * 3.5;
-          this.activeBeams.push({ x: c.x, y: c.y, uy, z: c.z, beamR: Math.max(22, c.r * 0.72) });
         }
       }
+      this.fusions.sweep((c) => drawFusion(this, c));
       this.casts.sweep((c) => this.drawCast(c));
       this.scans.sweep((p) => this.drawScan(p));
       this.pieces.sweep((p) => this.drawPiece(p));
@@ -3404,6 +3200,7 @@
       if (this.pools.every((p) => !p.live.length)) this.group.visible = false;
     }
   }
+  // @tool-effects
   const root = typeof window !== 'undefined' ? window : globalThis;
   root.CityFX = CityFX;
 })();

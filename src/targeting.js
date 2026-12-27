@@ -1,12 +1,18 @@
-// Both the cursor estimate and castAt use this exact selection, including
-// pending changes from effects that have not finished animating yet.
-function findCastTargets(x, z, r, b, restore) {
+// Keep the same footprint test for the cursor, direct hits and fusion waves.
+function findAreaTargets(x, z, r, b, eligible) {
   const victims = [];
   nearby(x, z, r + 160, (q) => {
-    if ((q.pending ?? q.dead) !== restore) return;
+    if (!eligible(q)) return;
     const d = Math.hypot(q.x - x, q.z - z);
     if (q === b || d <= r || (d < 150 && pointIn(x, z, q.poly))) victims.push({ b: q, d: q === b ? -1 : d });
   });
+  return victims;
+}
+
+// Both the cursor estimate and castAt use this exact selection, including
+// pending changes from effects that have not finished animating yet.
+function findCastTargets(x, z, r, b, restore) {
+  const victims = findAreaTargets(x, z, r, b, (q) => (q.pending ?? q.dead) === restore);
   if (tool === 'bolt') return chainTargets(victims, power);
   if (tool === 'smash' && power !== 2 && victims.length > 1) {
     victims.sort((a, b) => a.d - b.d);
