@@ -1065,6 +1065,7 @@ function tick(now) {
   waterTime.value = clock;
   updateAim();
   updateFusionIndicator();
+  if (tour.stage || tourPins.length) updateTourPins();
   showLabels();
   adjustHUD();
   renderer.render(scene, camera);

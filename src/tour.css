@@ -1,0 +1,153 @@
+#tourOpen,
+#tourList button {
+  display: grid;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 11px 14px;
+  text-align: left;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  border-radius: 15px;
+  box-shadow: 0 3px var(--ink);
+}
+#tourOpen {
+  grid-template-columns: auto 1fr auto;
+  margin-bottom: 15px;
+  background: linear-gradient(110deg, #97efcf, #ccf5ce);
+}
+#tourOpen strong,
+#tourList strong,
+#tourOpen small,
+#tourList small {
+  display: block;
+}
+#tourOpen strong,
+#tourList strong,
+#tourHint,
+#tourSummary {
+  font-size: 18px;
+  font-weight: 900;
+}
+#tourPicker p,
+#tourGuide p,
+#tourProgress {
+  margin: 7px 0 13px;
+  color: #465571;
+  font-size: 14px;
+}
+#tourList {
+  display: grid;
+  gap: 10px;
+}
+#tourList button {
+  grid-template-columns: 1fr auto;
+  padding-block: 8px;
+}
+#tourList span:last-child {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+#tourList b,
+#tourStars {
+  color: var(--sun);
+  -webkit-text-stroke: 1px var(--ink);
+  font-size: 23px;
+  line-height: 1.2;
+}
+#tourList small {
+  color: #215e54;
+}
+#tourList button:hover,
+#tourList button:focus-visible {
+  background: #d8f9e9;
+}
+#tourStars {
+  font-size: 48px;
+  -webkit-text-stroke-width: 2px;
+  margin-bottom: 10px;
+}
+#tourResult .helpbody {
+  text-align: center;
+}
+#tourRanks {
+  font-size: 13px;
+}
+#tourResume,
+#tourFinish {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 14px;
+  border-radius: 12px;
+  background: #dcf5ed;
+}
+#hud.touring :is(#brand, #actions, #missionPill, #whereWrap, #minimap) {
+  display: none;
+}
+#tourHud {
+  position: absolute;
+  top: calc(var(--sat) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(500px, 96vw);
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  font-size: 14px;
+  word-break: keep-all;
+  pointer-events: auto;
+}
+#tourHud > div {
+  flex: 1;
+}
+#tourCount {
+  color: #215e54;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#tourGoal {
+  margin-top: 2px;
+  font-size: 13px;
+}
+#tourHud button {
+  padding: 0 8px;
+  min-height: 40px;
+  min-width: 42px;
+  border-radius: 12px;
+  background: #ebedf0;
+  white-space: nowrap;
+}
+#tourHud #tourHelp {
+  background: var(--sun);
+}
+#hud.touring :is(#callout, #toast) {
+  top: calc(var(--sat) + 85px);
+}
+@media (max-width: 420px) {
+  #tourHud {
+    gap: 4px;
+    padding: 6px;
+    font-size: 13px;
+  }
+  #tourHud button {
+    padding: 0 6px;
+  }
+  #tourGoal,
+  #photoType button {
+    font-size: 12px;
+  }
+  #photoType button {
+    padding-inline: 3px;
+  }
+  #hud.touring :is(#callout, #toast) {
+    top: calc(var(--sat) + 100px);
+  }
+}
+@media (max-height: 480px) {
+  #tourHud {
+    width: min(500px, 76vw);
+    padding-block: 3px;
+  }
+  #hud.touring #callout {
+    display: none;
+  }
+}

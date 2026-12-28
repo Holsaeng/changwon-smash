@@ -412,7 +412,11 @@ function setCount() {
   if ($('#dmgNum')) $('#dmgNum').textContent = formatDamage(visibleDamage());
   updateComboUI();
 }
+function inTour() {
+  return typeof tour !== 'undefined' && !!tour.stage;
+}
 function checkMissions(silent = false) {
+  if (inTour()) return;
   let newly = false,
     fire = false;
   for (let m of MISSIONS) {
@@ -601,6 +605,7 @@ function onBossDestroy(x, z, r, bossTool = 'kaiju') {
   return hitCount + spHit;
 }
 function castAt(px, pz, repeated = false) {
+  if (inTour() && (tour.done || tool === 'restore')) return;
   if (
     timeAttack.settling ||
     (timeAttack.active &&
@@ -615,6 +620,7 @@ function castAt(px, pz, repeated = false) {
   }
   let hit = groundAt(px, pz, tool !== 'restore');
   if (!hit) return;
+  if (inTour()) tour.count();
   let { x, z, b } = hit,
     r = radii[tool],
     restore = tool === 'restore';
@@ -831,7 +837,7 @@ function processActions(dt) {
   }
 }
 function undo() {
-  if (timeAttack.active) return;
+  if (timeAttack.active || inTour()) return;
   const turn = historyTurns.pop();
   if (typeof cancelFusion === 'function') cancelFusion(turn);
   if (!turn) {
@@ -941,7 +947,7 @@ function clearCity(treeDamage) {
   shadowDirty = mapDirty = true;
 }
 function resetCity() {
-  if (timeAttack.active) return;
+  if (timeAttack.active || inTour()) return;
   clearCity();
   setCount();
   updateUndoBtn();
@@ -949,7 +955,7 @@ function resetCity() {
   shout('창원시를 복구했어요');
 }
 function resetArea(radius = 600) {
-  if (timeAttack.active) return;
+  if (timeAttack.active || inTour()) return;
   cancelAreaFusions(cam.x, cam.z, radius);
   let targets = [];
   for (let b of broken) if (Math.hypot(b.x - cam.x, b.z - cam.z) <= radius) targets.push(b);
@@ -1079,6 +1085,7 @@ function encodePropMask() {
   return m;
 }
 function flushSave() {
+  if (inTour()) return;
   try {
     const payload = {
       ver: 3,
@@ -1134,6 +1141,7 @@ function flushSave() {
   } catch {}
 }
 function saveState(immediate = false) {
+  if (inTour()) return;
   clearTimeout(saveTimer);
   if (immediate) {
     flushSave();
@@ -1330,6 +1338,7 @@ const toolHints = [
 ];
 function selectTool(idx, silent = false) {
   idx = clamp(idx, 0, tools.length - 1);
+  if (!silent && inTour() && tools[idx] === 'restore') return;
   if (!silent && timeAttack.active && (timeAttack.daily || tools[idx] === 'restore')) return;
   tool = tools[idx];
   $$('.tool').forEach((e, i) => {
@@ -1451,6 +1460,7 @@ function initInput() {
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
+    if (inTour() && ['KeyH', 'KeyV', 'KeyC', 'KeyP', 'KeyT', 'KeyM', 'KeyR', 'Space'].includes(e.code)) return;
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
       e.preventDefault();
       undo();

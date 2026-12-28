@@ -376,6 +376,24 @@ dialog {
 #photoType {
   margin: 0;
 }
+#photoType button {
+  padding: 0 3px;
+  white-space: nowrap;
+}
+.tourPin {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+  border: 3px solid #182337;
+  border-radius: 50%;
+  color: #182337;
+  font: 900 16px/22px Pretendard, sans-serif;
+  text-align: center;
+  box-shadow: 0 0 0 2px white, 0 3px 8px #18233799;
+}
 .viewActions {
   margin: 0 12px 8px;
   gap: 7px;

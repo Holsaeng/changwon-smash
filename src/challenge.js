@@ -237,7 +237,7 @@ function syncRoundControls() {
   updateUndoBtn();
 }
 function startTimeAttack(stopIdx = -1, daily = null) {
-  if (timeAttack.active) return;
+  if (timeAttack.active || inTour()) return;
   $('#modes').close();
   $('#taResult').close();
   if ($('#hud').hidden) toggleHud(false);
@@ -275,7 +275,7 @@ function startTimeAttack(stopIdx = -1, daily = null) {
 }
 function challengePaused() {
   if (timeAttack.resultOpen) return true;
-  if (!timeAttack.active || !(document.hidden || document.querySelector('dialog[open]'))) return false;
+  if (!(timeAttack.active || inTour()) || !(document.hidden || document.querySelector('dialog[open]'))) return false;
   timeAttack.lastTick = null;
   keys.clear();
   return true;

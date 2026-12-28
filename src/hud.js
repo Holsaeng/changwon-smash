@@ -484,23 +484,47 @@ function openSnapshot(round = null) {
     g.fillText(stamp, Wc - 34, 678);
     g.restore();
     const framed = c.toDataURL('image/png');
-    let raw;
-    function displayPhoto(clean) {
+    let raw, trophy, trophyUrl;
+    const reward = $('#photoTour');
+    reward.hidden = tourTotal() < 15;
+    function displayPhoto(clean, special = false) {
+      if (special && !trophy) {
+        trophy = canvas(Wc, Hc);
+        const t = trophy.getContext('2d');
+        t.drawImage(c, 0, 0);
+        const gold = t.createLinearGradient(0, 0, Wc, Hc);
+        for (const [i, color] of ['#db912c', '#fff4ae', '#f9b837', '#fff3a3', '#d78d27'].entries())
+          gold.addColorStop(i / 4, color);
+        t.lineWidth = 12;
+        t.strokeStyle = gold;
+        t.strokeRect(12, 12, Wc - 24, Hc - 24);
+        roundRectPath(t, 410, 540, 380, 56, 28);
+        t.fillStyle = '#182337';
+        t.fill();
+        t.lineWidth = 5;
+        t.stroke();
+        t.fillStyle = gold;
+        t.textAlign = 'center';
+        t.font = '900 24px Pretendard,sans-serif';
+        t.fillText('★  창원 5개 구 완주  ·  15/15  ★', 600, 577);
+        trophyUrl = trophy.toDataURL('image/png');
+      }
       if (clean && !raw) {
         raw = canvas(img.width, img.height);
         raw.getContext('2d').drawImage(img, 0, 0);
       }
-      shareCanvas = clean ? raw : c;
-      shareDataURL = clean ? rawUrl : framed;
+      shareCanvas = special ? trophy : clean ? raw : c;
+      shareDataURL = special ? trophyUrl : clean ? rawUrl : framed;
       $('#shareImg').src = shareDataURL;
       for (const btn of $$('#photoType button')) {
-        const on = clean === (btn.id === 'photoClean');
+        const on = btn.id === (special ? 'photoTour' : clean ? 'photoClean' : 'photoCard');
         btn.classList.toggle('on', on);
         btn.setAttribute('aria-pressed', on);
       }
     }
     $('#photoCard').onclick = () => displayPhoto(false);
     $('#photoClean').onclick = () => displayPhoto(true);
+    reward.onclick = () => displayPhoto(false, true);
     displayPhoto(false);
     $('#nativeShare').hidden = !navigator.share;
     $('#share').showModal();

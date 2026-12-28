@@ -123,6 +123,39 @@ function game(storage = new Map()) {
   return g;
 }
 
+test('tour retries isolate stats and restore free play even after exceeding par', async () => {
+  const g = game();
+  const wins = [];
+  Object.assign(g, {
+    tourSave: (...result) => wins.push(result), tourRefresh: noop,
+    camera: { aspect: 0.46 }, lastStopIdx: 0,
+  });
+  for (const name of ['tour', 'tour-play'])
+    new Script(readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8')).runInContext(g);
+  const round = new Script('tour').runInContext(g);
+  g.stops[0].name = '경남대학교';
+  g.smash(1);
+  g.modifyPower(2, true);
+  assert.ok(await round.start(0));
+  const original = g.saved;
+  assert.equal(g.getPower(), 1);
+  g.smash(2);
+  g.flushSave();
+  assert.equal(g.saved, original);
+  for (let i = 0; i < 7; i++) round.count();
+  assert.equal(round.done, false);
+  round.hit({ id: 'firestorm', x: 0, z: 0, r: 10 });
+  assert.deepEqual(wins, [[0, 1, 7]]);
+  assert.ok(await round.start(0));
+  assert.equal(round.casts, 0);
+  assert.equal(g.broken.size, 0);
+  round.exit();
+  assert.equal(g.getPower(), 2);
+  assert.deepEqual([...g.broken].map((b) => b.id), [1]);
+  assert.equal(g.stats.totalBrokenEver, 1);
+  assert.deepEqual(g.cam, { x: -21, z: -42 });
+});
+
 test('the daily location and tool rotate at Korean midnight', () => {
   const g = game();
   assert.equal(g.dailyChallenge(midnight - 1).day + 1, g.dailyChallenge(midnight).day);

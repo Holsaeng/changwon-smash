@@ -60,6 +60,14 @@
           <i data-icon="next"></i><span>다음 명소</span>
         </button>
       </div>
+      <div id="tourHud" class="panel" hidden>
+        <div aria-live="polite">
+          <b id="tourPlace"></b> <span id="tourCount"></span>
+          <div id="tourGoal"></div>
+        </div>
+        <button id="tourHelp">힌트</button>
+        <button id="tourExit">나가기</button>
+      </div>
       <div id="taHud" class="panel" hidden>
         <span class="ta-time">⏱ <b id="taTime">60.0</b>s</span>
         <span class="ta-stat"><b id="taBroken">0</b>동</span>
@@ -421,6 +429,11 @@
           <button id="tabReport" role="tab" aria-selected="false">파괴 리포트</button>
         </div>
         <div id="panelMissions">
+          <button id="tourOpen">
+            <i data-icon="pin"></i>
+            <span><strong>조합 투어</strong><small>5개 구를 돌며 별 15개 모으기</small></span>
+            <i data-icon="next"></i>
+          </button>
           <section id="dailyCard"></section>
           <div class="ta-card">
             <div class="ta-head">
@@ -458,6 +471,45 @@
         </div>
       </section>
     </dialog>
+    <dialog id="tourPicker" aria-labelledby="tourTitle">
+      <header>
+        <h2 id="tourTitle">조합 투어</h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <section class="helpbody">
+        <b id="tourReward"></b>
+        <p>원하는 지역부터 시작하세요. 공격은 무제한이고, 적은 횟수로 성공할수록 별을 더 받아요.</p>
+        <div id="tourList"></div>
+      </section>
+    </dialog>
+    <dialog id="tourGuide" aria-labelledby="tourGuideTitle">
+      <header>
+        <h2 id="tourGuideTitle"></h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <section class="helpbody">
+        <strong id="tourHint"></strong>
+        <p>첫 공격의 원 안에 3초 안에 다음 도구를 사용하세요. 조합 효과는 공격 횟수에 따로 더하지 않아요.</p>
+        <b id="tourRanks"></b>
+        <button class="close" id="tourResume">계속하기</button>
+      </section>
+    </dialog>
+    <dialog id="tourResult" aria-labelledby="tourWin">
+      <header>
+        <h2 id="tourWin">투어 성공!</h2>
+        <button class="close" title="자유 모드로 돌아가기"><i data-icon="x"></i></button>
+      </header>
+      <section class="helpbody">
+        <div id="tourStars"></div>
+        <strong id="tourSummary"></strong>
+        <p id="tourProgress"></p>
+        <div class="options">
+          <button id="tourRetry">다시 도전</button>
+          <button id="tourNext" class="on">다음 지역</button>
+        </div>
+        <button class="close" id="tourFinish">자유 모드로 돌아가기</button>
+      </section>
+    </dialog>
     <dialog id="taResult">
       <header>
         <h2>타임어택 결과</h2>
@@ -488,6 +540,7 @@
       <section class="helpbody share-body">
         <div class="options" id="photoType">
           <button id="photoCard" class="on">기록 카드</button><button id="photoClean">풍경 원본</button>
+          <button id="photoTour" hidden>투어 액자</button>
         </div>
         <div class="share-frame"><img id="shareImg" alt="창원 부수기 인증샷 미리보기" /></div>
         <div class="options">

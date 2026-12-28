@@ -85,7 +85,8 @@ function advanceFusions(dt) {
     applySpecialHit(x, z, r, 'fusion', turn);
     fx.fusion(id, x, y, z, r);
     fx.onImpact?.('fusion', x, y, z, r);
-    if (!recordFusion(id)) shout(wave.name + '!');
+    if (inTour()) tour.hit(wave);
+    else if (!recordFusion(id)) shout(wave.name + '!');
     fusionTail = 0.38;
     saveState();
   }

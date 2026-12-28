@@ -18,13 +18,18 @@ const scripts = [
   'scene',
   'targeting',
   'fusion',
+  'tour',
+  'tour-records',
   'fusion-play',
   'records',
   'play',
   'challenge',
+  'tour-play',
   'hud',
   'views',
   'fusion-hud',
+  'tour-map',
+  'tour-hud',
 ];
 const pack = JSON.parse(read('pack.json'));
 const js = [
@@ -34,7 +39,7 @@ const js = [
   'main();',
 ].join('\n;\n');
 new Script(js);
-const style = ['style', 'interface', 'challenge', 'fusion'].map((name) => read(name + '.css')).join('\n');
+const style = ['style', 'interface', 'challenge', 'fusion', 'tour'].map((name) => read(name + '.css')).join('\n');
 const app = 'app.' + hash(js) + '.js',
   css = 'style.' + hash(style) + '.css';
 const html = read('index.html').replace('{{APP}}', app).replace('{{STYLE}}', css);
