@@ -25,7 +25,7 @@ const tour = {
     menu.close();
     if (!this.stage) {
       processActions(Infinity);
-      saveState(true);
+      saveState(true, { ...cam });
       this.saved = {
         stats: {
           ...stats,
@@ -88,6 +88,7 @@ const tour = {
     this.done = false;
     this.index = -1;
     restoreChallengeCity();
+    saveState(true);
     $('.tool[data-tool="restore"]').disabled = false;
     updateUndoBtn();
     tourRefresh();

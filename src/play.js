@@ -1084,11 +1084,12 @@ function encodePropMask() {
   for (let i = 0; i < landmarkProps.items.length; i++) if (landmarkProps.items[i].dead) m |= 1 << i;
   return m;
 }
-function flushSave() {
+function flushSave(tourView) {
   if (inTour()) return;
   try {
     const payload = {
       ver: 3,
+      tourView,
       s: {
         sfx,
         bgm,
@@ -1140,11 +1141,11 @@ function flushSave() {
     }
   } catch {}
 }
-function saveState(immediate = false) {
+function saveState(immediate = false, tourView) {
   if (inTour()) return;
   clearTimeout(saveTimer);
   if (immediate) {
-    flushSave();
+    flushSave(tourView);
     return;
   }
   saveTimer = setTimeout(flushSave, 450);
@@ -1212,6 +1213,13 @@ function restoreSpecialMasks(data) {
     if (fx?.setSound) fx.setSound(prevSfx);
   }
 }
+function restoreTourView(view, destination) {
+  if (!view) return;
+  const { x, z, dist, yaw, pitch } = view;
+  if (![x, z, dist, yaw, pitch].every(Number.isFinite)) return;
+  // updateCamera(0) applies the normal map and zoom bounds before rendering.
+  Object.assign(destination, { x, z, dist, yaw, pitch });
+}
 function loadSavedState() {
   try {
     const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem('changwon_smash_v3');
@@ -1221,6 +1229,7 @@ function loadSavedState() {
     const s = data.s || {},
       r = data.r || {};
     readDailyRecord(data.daily);
+    if (data.tourView) restoreTourView(data.tourView, nav);
     if (data.treeDamage) resetAllTrees(data.treeDamage);
     if (typeof s.sfx === 'boolean') {
       sfx = s.sfx;

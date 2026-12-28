@@ -134,10 +134,17 @@ test('tour retries isolate stats and restore free play even after exceeding par'
     new Script(readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8')).runInContext(g);
   const round = new Script('tour').runInContext(g);
   g.stops[0].name = '경남대학교';
+  Object.assign(g.cam, { dist: 800, yaw: 1, pitch: 0.8 });
+  const before = { ...g.cam };
   g.smash(1);
   g.modifyPower(2, true);
   assert.ok(await round.start(0));
   const original = g.saved;
+  const nav = {};
+  g.restoreTourView(JSON.parse(original).tourView, nav);
+  assert.deepEqual(nav, before);
+  g.restoreTourView({ ...before, x: null }, nav);
+  assert.deepEqual(nav, before);
   assert.equal(g.getPower(), 1);
   g.smash(2);
   g.flushSave();
@@ -153,7 +160,8 @@ test('tour retries isolate stats and restore free play even after exceeding par'
   assert.equal(g.getPower(), 2);
   assert.deepEqual([...g.broken].map((b) => b.id), [1]);
   assert.equal(g.stats.totalBrokenEver, 1);
-  assert.deepEqual(g.cam, { x: -21, z: -42 });
+  assert.deepEqual(g.cam, before);
+  assert.equal(JSON.parse(g.saved).tourView, undefined);
 });
 
 test('the daily location and tool rotate at Korean midnight', () => {
