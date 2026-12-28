@@ -112,3 +112,26 @@ test('repair success comes only from confirmed gameplay and respects sound setti
   fx.fusion('firestorm', 0, 10, 0, 198);
   assert.equal(notes.length, 3);
 });
+
+test('crowded mobile impacts retain roof geometry and active tools while bounding secondary debris', () => {
+  const fx = world();
+  fx.mobileLoad = 1;
+  const tri = Object.freeze([Object.freeze([0, 1, 2]), Object.freeze([2, 3, 0])]);
+  const building = (x) => ({
+    x, y: 10, z: 0, w: 12, d: 10, h: 18, industrial: true, tri,
+    poly: [x - 6, -5, x + 6, -5, x + 6, 5, x - 6, 5],
+  });
+  fx.cast('kaiju', 0, 10, 0, 60);
+  fx.cast('meteor', 0, 10, 0, 115);
+  fx.fusion('fracture', 0, 10, 0, 252);
+  for (let i = 0; i < 260; i++) fx.breakBuilding(building(i), 'quake', 0, 0);
+  assert.equal(fx.getActiveBoss().tool, 'kaiju');
+  assert.equal(fx.pieces.live.length, fx.debrisLimit());
+  assert.ok(fx.puffs.live.length < fx.puffs.max);
+  fx.update(0.04);
+  assert.ok(fx.panels.mesh.count > 0 && fx.roofs.mesh.count > 0);
+  assert.equal(fx.fusions.live.length, 1);
+  checkGeometry(fx);
+  for (let i = 0; i < 16; i++) fx.update(0.1);
+  checkGeometry(fx);
+});

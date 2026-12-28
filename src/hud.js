@@ -70,7 +70,7 @@ function syncFollowBtn() {
   if (!btn) return;
   const on = typeof followMode !== 'undefined' && !!followMode;
   btn.classList.toggle('on', on);
-  btn.setAttribute('aria-pressed', on);
+  if (btn.getAttribute('aria-pressed') !== String(on)) btn.setAttribute('aria-pressed', on);
 }
 function hideHint() {
   $('#hint').classList.add('hide');
@@ -810,7 +810,7 @@ function adjustHUD() {
     lastZ = cam.z;
     lastYaw = cam.yaw;
     const zInfo = zone(cam.x, cam.z);
-    $('#place').textContent = zInfo.name;
+    if ($('#place').textContent !== zInfo.name) $('#place').textContent = zInfo.name;
     if (stops.some((s) => s.name === zInfo.name) && !stats.visitedStops.has(zInfo.name)) {
       stats.visitedStops.add(zInfo.name);
       checkMissions();
@@ -820,11 +820,9 @@ function adjustHUD() {
     mapDirty = false;
   }
 }
-function drawMini() {
-  const g = $('#mini').getContext('2d'),
-    x = cam.x,
-    z = cam.z,
-    r = clamp(cam.dist * 1.46, 530, 2590);
+// Reuse terrain and road paths across damage updates at the same viewpoint.
+let miniBase, miniX, miniZ, miniRadius;
+function drawMiniBase(g, x, z, r) {
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#b6d987';
@@ -858,6 +856,30 @@ function drawMini() {
   for (let [k, p] of rs)
     if ((roadW[k] || 6) >= 6)
       line(g, p, r * (roadW[k] >= 9 ? 0.015 : 0.006), waterWay(k) ? '#56bee0' : '#fffcef');
+  g.restore();
+}
+function drawMini() {
+  const canvas = $('#mini');
+  const g = canvas.getContext('2d');
+  const x = cam.x,
+    z = cam.z,
+    r = clamp(cam.dist * 1.46, 530, 2590);
+  if (!miniBase) {
+    miniBase = document.createElement('canvas');
+    miniBase.width = canvas.width;
+    miniBase.height = canvas.height;
+  }
+  if (miniX !== x || miniZ !== z || miniRadius !== r) {
+    drawMiniBase(miniBase.getContext('2d'), x, z, r);
+    miniX = x;
+    miniZ = z;
+    miniRadius = r;
+  }
+  g.drawImage(miniBase, 0, 0);
+  g.save();
+  g.translate(200, 150);
+  g.scale(200 / r, 200 / r);
+  g.translate(-x, -z);
   g.fillStyle = '#e95032';
   if (broken.size)
     nearby(x, z, r, (b) => {

@@ -586,19 +586,102 @@ function makeBlocks(t, hi) {
   for (let b of t.bs) if (b.dead) m.geometry.index.array.fill(0, b.first, b.end);
   if (t.bs.some((b) => b.dead)) debrisDirty.add(t);
 }
-function updateWreckage(t) {
-  if (t.wreck) {
-    t.wreck.geometry.dispose();
-    t.group.remove(t.wreck);
-    t.wreck = null;
+// A culled tile can go several frames without uploading. Extend its outstanding
+// change range instead of losing earlier hits when another building falls.
+function markChanged(attr, start, end) {
+  if (end <= start) return;
+  const range = attr.updateRanges[0];
+  if (range) {
+    end = Math.max(end, range.start + range.count);
+    range.start = Math.min(range.start, start);
+    range.count = end - range.start;
+  } else attr.addUpdateRange(start, end - start);
+  attr.needsUpdate = true;
+}
+
+// One non-indexed triangle batch per visible tile. The old indices were an
+// identity sequence. A building's triangles stay untouched across later hits.
+function wreckGeometry(length, previous, keep) {
+  const geo = new T.BufferGeometry();
+  const size = Math.max(1080, length, Math.ceil((previous?.attributes.position.count || 0) * 1.5) * 3);
+  for (const key of ['position', 'normal', 'color', 'facade']) {
+    const values = new Float32Array(size);
+    if (keep) values.set(previous.attributes[key].array.subarray(0, keep));
+    geo.setAttribute(key, new T.BufferAttribute(values, 3).setUsage(T.DynamicDrawUsage));
   }
-  if (!t.blocks || !t.bs.some((b) => b.dead)) return;
-  let batch = new Batch();
-  for (let b of t.bs) if (b.dead) batch.wreck(b, t.lod === 2);
-  let m = batch.mesh();
-  m.castShadow = m.receiveShadow = t.lod === 2;
-  t.group.add(m);
-  t.wreck = m;
+  geo.boundingSphere = previous?.boundingSphere.clone() ?? new T.Sphere();
+  previous?.dispose();
+  return geo;
+}
+
+function updateWreckage(t) {
+  if (!t.blocks || !t.bs.some((b) => b.dead)) {
+    if (t.wreck) {
+      t.wreck.geometry.dispose();
+      t.group.remove(t.wreck);
+      t.wreck = null;
+    }
+    return;
+  }
+  let geo = t.wreck?.geometry;
+  const spans = t.wreck?.userData.spans ?? new Map();
+  let keep = 0,
+    dirty = Infinity;
+  // Map order is triangle order. Compact only after repairs or undo.
+  for (const [b, span] of spans) {
+    if (!b.dead) {
+      spans.delete(b);
+      continue;
+    }
+    if (keep !== span.start) {
+      for (const attr of Object.values(geo.attributes))
+        attr.array.copyWithin(keep, span.start, span.start + span.size);
+      span.start = keep;
+      dirty = Math.min(dirty, keep);
+    }
+    keep += span.size;
+  }
+  const batch = new Batch();
+  for (const b of t.bs) {
+    if (!b.dead || spans.has(b)) continue;
+    const offset = batch.pos.length;
+    batch.wreck(b, t.lod === 2);
+    spans.set(b, { start: keep + offset, size: batch.pos.length - offset });
+  }
+  const length = keep + batch.pos.length;
+  if (!geo || length > geo.attributes.position.array.length) {
+    geo = wreckGeometry(length, geo, keep);
+    if (t.wreck) t.wreck.geometry = geo;
+    else {
+      t.wreck = new T.Mesh(geo, facadeMat);
+      t.wreck.userData.spans = spans;
+      t.wreck.castShadow = t.wreck.receiveShadow = t.lod === 2;
+      t.group.add(t.wreck);
+    }
+  }
+  if (batch.pos.length) {
+    const { position, normal, color, facade } = geo.attributes;
+    position.array.set(batch.pos, keep);
+    color.array.set(batch.cl, keep);
+    facade.array.set(batch.uv, keep);
+    // Flat shading: compute normals only for new triangles, after rounding
+    // positions to Float32, just as BufferGeometry.computeVertexNormals does.
+    const a = new T.Vector3(),
+      b = new T.Vector3(),
+      c = new T.Vector3(),
+      n = new T.Vector3();
+    for (let i = keep; i < length; i += 9) {
+      a.fromArray(position.array, i);
+      b.fromArray(position.array, i + 3);
+      c.fromArray(position.array, i + 6);
+      geo.boundingSphere.expandByPoint(a).expandByPoint(b).expandByPoint(c);
+      T.Triangle.getNormal(a, b, c, n);
+      for (let j = i; j < i + 9; j += 3) n.toArray(normal.array, j);
+    }
+    dirty = Math.min(dirty, keep);
+  }
+  geo.setDrawRange(0, length / 3);
+  for (const attr of Object.values(geo.attributes)) markChanged(attr, dirty, length);
 }
 const debrisDirty = new Set(),
   idxDirty = new Set();
@@ -617,9 +700,7 @@ function toggle(b, dead) {
     if (b.first < t.idxMin) t.idxMin = b.first;
     if (b.end > t.idxMax) t.idxMax = b.end;
   }
-  idx.clearUpdateRanges();
-  idx.addUpdateRange(t.idxMin, t.idxMax - t.idxMin);
-  idx.needsUpdate = true;
+  markChanged(idx, t.idxMin, t.idxMax);
   debrisDirty.add(t);
   shadowDirty = true;
 }

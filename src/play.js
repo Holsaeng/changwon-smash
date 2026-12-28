@@ -675,8 +675,13 @@ function castAt(px, pz, repeated = false) {
   if (victims.length) {
     pushTurn(turn);
     // Each target occurs once. Index pending impacts before enqueueing a large wave.
-    const queuedTimes = new Map();
-    for (const event of queue) queuedTimes.set(event.b, event.time);
+    // Destructive tools skip already queued hits. Only a repair or reversal
+    // can have to wait for an earlier event on one of this cast's targets.
+    let queuedTimes;
+    if (queue.length && victims.some(({ b }) => b.pending != null)) {
+      queuedTimes = new Map();
+      for (const event of queue) queuedTimes.set(event.b, event.time);
+    }
     for (const [step, { b: q, d }] of victims.entries()) {
       styleBuilding(q);
       let u = Math.max(0, d / Math.max(1, r)),
@@ -688,7 +693,7 @@ function castAt(px, pz, repeated = false) {
       else if (tool === 'laser') delay = 0.05 + 0.14 * u;
       else if (tool === 'singularity') delay = 0.25 + 1.35 * u;
       else if (restore) delay = 0.25 * u;
-      const prev = queuedTimes.get(q);
+      const prev = queuedTimes?.get(q);
       if (prev !== undefined) delay = Math.max(delay, prev + 0.01);
       q.pending = !restore;
       queue.push({ b: q, time: delay, turn });
@@ -778,12 +783,13 @@ function processActions(dt) {
     specialQueue = spPending;
   }
   if (!queue.length) return;
-  let pending = [],
+  // Compact in place so the unexpired wave isn't copied to a fresh array each frame.
+  let remaining = 0,
     changed = false;
-  for (let event of queue) {
+  for (const event of queue) {
     event.time -= dt;
     if (event.time > 0) {
-      pending.push(event);
+      queue[remaining++] = event;
       continue;
     }
     let { turn, b } = event,
@@ -815,7 +821,7 @@ function processActions(dt) {
     if (!turn.aoe) floating(b.x, b.y + b.h, b.z, restore ? -1 : 1);
     finishTurnCheck(turn);
   }
-  queue = pending;
+  queue.length = remaining;
   if (changed) {
     shadowDirty = true;
     setCount();

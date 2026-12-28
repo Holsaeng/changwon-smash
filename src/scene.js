@@ -179,6 +179,8 @@ function applyShadowResolution() {
 }
 // Measure stable play only. Skip initial tile uploads and busy camera jumps.
 function adaptResolution(dt) {
+  // Avoid reallocating the framebuffer in the middle of a mobile combo.
+  if (mobileBurst && mobileBurstAge < 1.5) return;
   if (renderQuality !== 'auto' || clock < 2 || work.length || document.hidden) return;
   sampleTime += dt;
   sampleFrames++;
@@ -526,6 +528,7 @@ function initScene() {
   traffic = new MiniTraffic(scene);
   fx = new CityFX(scene, camera);
   fx.ground = surface;
+  fx.mobileLoad = touchRenderer ? 0.3 : 0;
   fx.setSound(sfx);
   let lastBoltKick = -Infinity;
   let lastKick = -Infinity;
@@ -683,6 +686,7 @@ function updateCamera(dt) {
     c.left = c.bottom = -span;
     c.right = c.top = span;
     c.updateProjectionMatrix();
+    shadowDeadline = 0;
     sun.position.set(cam.x + sunOffset.x, sunOffset.y + y, cam.z + sunOffset.z);
     sun.target.position.set(cam.x, y, cam.z);
     shadowDirty = true;
@@ -766,11 +770,12 @@ function refreshTiles(instant = false) {
       )
         discard(t);
   }
+  const tileBudget = mobileBurst ? 2 : 7;
   let begin = performance.now();
   while (work.length) {
     let { t, lod } = work.pop();
     loadTile(t, lod);
-    if (!instant && performance.now() - begin > 7) break;
+    if (!instant && performance.now() - begin > tileBudget) break;
     if (instant && work.length && work[work.length - 1].d > Math.max(730, cam.dist * 0.94)) break;
   }
 }
@@ -997,6 +1002,20 @@ function updateAim() {
   label.style.left = clamp(hover.x + 19, 8, W() - label.offsetWidth - 10) + 'px';
   label.style.top = (hover.y < 44 ? hover.y + 20 : hover.y - 39) + 'px';
 }
+const touchRenderer = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+let mobileBurst = false,
+  mobileBurstAge = 0,
+  shadowDeadline = 0;
+function updateMobileLoad(dt) {
+  if (!touchRenderer) return;
+  mobileBurst = fusionWaves.length > 0 || fx.fusions.live.length > 0 || queue.length > 35;
+  mobileBurstAge = mobileBurst ? mobileBurstAge + dt : 0;
+  // Anticipate large impacts, then follow sustained frame pressure. Decay
+  // slowly to avoid oscillation. This only changes the secondary FX budget.
+  const pressure = mobileBurst ? Math.max(queue.length / 200, (dt - 0.018) / 0.02) : 0;
+  fx.mobileLoad = clamp(Math.max(pressure, fx.mobileLoad - dt * 1.4), 0.3, 1);
+}
+
 function tick(now) {
   const paused = challengePaused();
   pauseFusionClock(paused || document.hidden || !!document.querySelector('dialog[open]'));
@@ -1008,6 +1027,7 @@ function tick(now) {
   const dt = clamp((now - prev) / 1000, 0.001, 0.1);
   prev = now;
   clock += dt;
+  updateMobileLoad(dt);
   adaptResolution(dt);
   advanceInput(dt);
   updateCamera(dt);
@@ -1041,21 +1061,7 @@ function tick(now) {
   skyUni.uTime.value = clock;
   skyUni.uSkyWind.value.set(-clock * 0.006, clock * 0.002);
   skyUni.uCloudShade.value = renderQuality === 'eco' ? 0 : WEATHER_PRESETS[curWeather()].shade;
-  if (debrisDirty.size) {
-    const busy = typeof queue !== 'undefined' && queue.length > 0;
-    for (let t of [...debrisDirty]) {
-      if (!busy || clock - (t.wreckAt || -1) >= 0.12) {
-        updateWreckage(t);
-        t.wreckAt = clock;
-        debrisDirty.delete(t);
-      }
-    }
-  }
-  if (shadowDirty) {
-    renderer.shadowMap.needsUpdate = true;
-    shadowDirty = false;
-    lastPickKey = '';
-  }
+  flushSceneChanges();
   waterTime.value = clock;
   updateAim();
   updateFusionIndicator();
@@ -1064,4 +1070,25 @@ function tick(now) {
   renderer.render(scene, camera);
   if (typeof idxDirty !== 'undefined') idxDirty.clear();
   requestAnimationFrame(tick);
+}
+
+function flushSceneChanges() {
+  if (debrisDirty.size) {
+    const busy = queue.length > 0;
+    for (const t of debrisDirty) {
+      if (!busy || clock - (t.wreckAt || -1) >= 0.12) {
+        updateWreckage(t);
+        t.wreckAt = clock;
+        debrisDirty.delete(t);
+      }
+    }
+  }
+  if (!shadowDirty) return;
+  lastPickKey = '';
+  // Keep the full-size map. Merge intermediate shadow passes while the city
+  // changes, but refresh immediately on camera jumps and after the burst.
+  if (mobileBurst && clock < shadowDeadline) return;
+  renderer.shadowMap.needsUpdate = true;
+  shadowDirty = false;
+  shadowDeadline = mobileBurst ? clock + 0.045 + 0.06 * fx.mobileLoad : 0;
 }

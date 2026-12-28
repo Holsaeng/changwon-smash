@@ -63,8 +63,8 @@
       this.free = [];
       this.cursor = 0;
     }
-    alloc() {
-      if (this.live.length >= this.max) return this.live[this.cursor++ % this.max];
+    alloc(limit = this.max) {
+      if (this.live.length >= limit) return this.live[this.cursor++ % this.live.length];
       const p = this.free.pop() || {};
       this.live.push(p);
       return p;
@@ -792,6 +792,7 @@
     }
     play(kind, x, y, z, meta) {
       if (!this.enabled || !this.ctx) return;
+      if (kind === 'crack' && this.ctx.currentTime <= this.nextCrack) return;
       if (kind !== 'restore' && kind !== 'crack') this.lastLoud = this.ctx.currentTime;
       const p = rand(0.91, 1.1),
         sp = this.spatial(x, y, z);
@@ -908,7 +909,7 @@
       } else if (kind === 'restore') {
         // The scan can miss. Reserve the resolving chime for repairSuccess().
         this.note('bandpass', 390, 2100, 0.16, 0.28, 0, 0.065, 1.8, sp);
-      } else if (kind === 'crack' && this.ctx.currentTime > this.nextCrack) {
+      } else if (kind === 'crack') {
         this.nextCrack = this.ctx.currentTime + rand(0.055, 0.118);
         const vol = meta && meta.vol ? meta.vol : 1;
         const combo = meta && meta.combo ? meta.combo : 1;
@@ -983,6 +984,7 @@
       this.onBossStep = null;
       this.activeWells = [];
       this.activeBeams = [];
+      this.mobileLoad = 0;
       this.reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       this.isDark = false;
       this.smokeColor = smoke;
@@ -1194,8 +1196,9 @@
     spawnTreeDebris(x, y, z, col, ox, oz) {
       const away = Math.atan2(z - oz, x - ox);
       const leafCol = color(col ?? 0x5eb66a);
-      for (let i = 0; i < 3; i++) {
-        const p = this.pieces.alloc();
+      const limit = this.debrisLimit();
+      for (let i = this.pieces.live.length > limit * 0.7 && this.mobileLoad ? 1 : 0; i < 3; i++) {
+        const p = this.pieces.alloc(limit);
         const isTrunk = i === 2;
         p.mesh = this.cubes;
         p.x = x + rand(-1.2, 1.2);
@@ -1559,8 +1562,14 @@
         p.c = i % 3 === 0 ? mint : white;
       }
     }
+    // Keep the lead impact intact. Throttle only the secondary dust and rubble
+    // that normally cover one another when a whole block is hit at once.
+    debrisLimit() {
+      return this.mobileLoad ? Math.round(1660 - 760 * this.mobileLoad) : this.pieces.max;
+    }
     dust(x, y, z, dx, dy, dz, size, life, c, bx, bz) {
-      const p = this.puffs.alloc();
+      const limit = this.mobileLoad ? Math.round(420 - 180 * this.mobileLoad) : this.puffs.max;
+      const p = this.puffs.alloc(limit);
       p.x = x;
       p.y = y;
       p.z = z;
@@ -1619,7 +1628,11 @@
       const pts = outline(b),
         n = pts.length;
       const scaleB = Math.min(38, Math.max(5, Math.sqrt(b.w * b.d)));
-      const budget = this.pieces.live.length < 700 ? 36 : this.pieces.live.length < 1600 ? 17 : 8;
+      const live = this.pieces.live.length;
+      const limit = this.debrisLimit();
+      const crowded = this.mobileLoad > 0 && live >= limit * 0.35;
+      const dense = crowded && live >= limit * 0.65;
+      const budget = dense ? 7 : crowded ? 12 : live < 700 ? 36 : live < 1600 ? 17 : 8;
       const wall = color(b.color ?? 0xdbcdbb),
         roof = color(b.roof ?? 0x96a9ad);
       const h = Math.max(1, b.h),
@@ -1635,7 +1648,7 @@
       const r = cast ? cast.r : 165;
       let spent = 0;
       const piece = (mesh, px, py, pz, w, height, d, angle, tint) => {
-        const p = this.pieces.alloc();
+        const p = this.pieces.alloc(limit);
         p.mesh = mesh;
         p.x = px;
         p.y = py;
@@ -1695,7 +1708,10 @@
       };
       // Subdivide the largest roof triangles first. The initial silhouette
       // follows the actual polygon, including concave footprints.
-      const faces = T.ShapeUtils.triangulateShape(pts, []).map((f) => f.map((i) => pts[i]));
+      // Reuse the renderer's triangulation unless outline removed vertices.
+      // Only the new array is sorted or subdivided, never the shared roof.
+      const indices = b.tri?.length && n * 2 === b.poly?.length ? b.tri : T.ShapeUtils.triangulateShape(pts, []);
+      const faces = indices.map(([a, u, v]) => [pts[a], pts[u], pts[v]]);
       const tgt = Math.min(Math.floor(budget * 0.33), Math.max(3, Math.floor(scaleB / 2.6)));
       while (faces.length && faces.length < tgt) {
         let best = 0,
@@ -1788,7 +1804,7 @@
           available -= rows;
         }
       }
-      for (let i = 0; i < 0.15 * budget; i++) {
+      for (let i = 0; !dense && i < 0.15 * budget; i++) {
         const a = pts[i % n],
           s = rand(0.43, 1.35) + scaleB * 0.03;
         const p = piece(
@@ -1806,7 +1822,7 @@
         p.wx *= 2;
         p.wz *= 2;
       }
-      const count = budget > 17 ? 11 : 5;
+      const count = dense ? 2 : crowded ? 3 : budget > 17 ? 11 : 5;
       const puffCol = wind || sing || bolt ? lilac : laser ? ice : smoke;
       for (let i = 0; i < count; i++) {
         const a = (TAU * i) / count,
@@ -1828,8 +1844,9 @@
       if (!big && !wind) {
         const speed = 36 + scaleB * 1.3,
           sparkCol = bolt ? ion : laser ? cyan : quake ? amber : gold;
-        for (let i = 0; i < 9; i++) {
-          const a = (TAU * i) / 9 + rand(-0.08, 0.08),
+        const sparks = dense ? 2 : crowded ? 5 : 9;
+        for (let i = 0; i < sparks; i++) {
+          const a = (TAU * i) / sparks + rand(-0.08, 0.08),
             p = this.stars.alloc();
           p.x = b.x + Math.cos(a) * scaleB * 0.21;
           p.z = b.z + Math.sin(a) * scaleB * 0.21;
@@ -1849,7 +1866,8 @@
       if (!wind && (tool === 'smash' || Math.random() < 0.32)) {
         this.addDecal(b.x, b.z, scaleB * 0.72, laser || bolt ? 0.5 : sing ? 1 : 0);
       }
-      if (isInd && !wind) {
+      // Decorative factory blasts must not evict a pending attack or boss.
+      if (isInd && !wind && this.casts.live.length < (this.mobileLoad ? 8 : 20)) {
         const ch = this.casts.alloc();
         ch.tool = 'chain';
         ch.x = b.x;
@@ -1959,8 +1977,11 @@
       }
       const k =
         smooth((p.life - p.t) / (p.wind ? 0.32 : 0.58)) * (1 - (1 - p.shrink) * smooth((p.t - 0.07) / 0.42));
-      quat.setFromEuler(rot.set(p.rx, p.ry, p.rz));
-      if (p.sleep) quat.slerp(p.rest, smooth((p.t - p.landed) / 0.24));
+      if (p.sleep && p.t - p.landed >= 0.24) quat.copy(p.rest);
+      else {
+        quat.setFromEuler(rot.set(p.rx, p.ry, p.rz));
+        if (p.sleep) quat.slerp(p.rest, smooth((p.t - p.landed) / 0.24));
+      }
       matrix.makeRotationFromQuaternion(quat);
       const e = matrix.elements;
       if (p.mesh === this.roofs) {
