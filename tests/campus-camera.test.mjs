@@ -11,6 +11,7 @@ test('campus inspection, movement, touch, and orbit restoration', () => {
     pointers: new Map(), keys: new Set(), clock: 1,
     clamp: (v, a, b) => Math.max(a, Math.min(b, v)), nearby() {},
   });
+  vm.runInContext(readFileSync('src/campus-grounds.js', 'utf8'), ctx);
   vm.runInContext(readFileSync('src/campus-camera.js', 'utf8'), ctx);
   const before = { ...ctx.nav };
   ctx.setCampusCamera('walk');

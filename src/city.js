@@ -412,6 +412,7 @@ async function main() {
     progress(52, '건물 ' + buildings.length.toLocaleString() + '동을 배치하는 중');
     await loading();
     indexData();
+    indexCampusPond(areas);
     initScene();
     initHUD();
     initCampusUI();

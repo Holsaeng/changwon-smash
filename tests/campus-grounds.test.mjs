@@ -36,3 +36,24 @@ test('pack campus geometry is batched once per occupied tile and shared on reloa
     assert.ok(m.instanceMatrix.array.every(Number.isFinite));
   }
 });
+
+test('walking respects both gateposts, the horse and the mapped Woryeong shoreline', () => {
+  g.indexCampusPond(areas);
+  for (const [x, z] of [[-3963, 2129.5], [-3957, 2114.5], [-4085, 2129], [-4020, 2145]]) {
+    assert.equal(g.campusObstacle(x, z), true);
+  }
+  assert.equal(g.campusObstacle(-3960, 2122), false);
+  for (let x = -4041; x < -4013; x += 0.25) {
+    assert.equal(g.campusObstacle(x, g.deckZ(x)), false);
+  }
+  assert.equal(g.campusObstacle(-4025, g.deckZ(-4025) + 1.8), true);
+  assert.equal(g.campusObstacle(-4025, g.deckZ(-4025) - 1.8), true);
+});
+
+test('deck elevation matches the rendered planks and blends onto land', () => {
+  const t = {x: -4096, z: 2048, as: areas.filter(a => a[1] === '경남대학교'), group: new g.THREE.Group()};
+  g.addCampusGrounds(t, {getY: () => 10}, 40);
+  assert.ok(Math.abs(g.campusDeckHeight(-4020, g.deckZ(-4020), 10) - 10.41) < 1e-5);
+  assert.equal(g.campusDeckHeight(-4040, g.deckZ(-4040), 10), 10);
+  assert.equal(g.campusDeckHeight(-4020, 2145, 10), 10);
+});

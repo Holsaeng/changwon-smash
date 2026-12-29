@@ -1,6 +1,48 @@
 // The perimeter, pond and streets follow pack geometry. Small features are
 // illustrative placements based on the university guide (2026, p.48) and
 // the rearing horse in https://www.kyungnam.ac.kr/ko/4242/subview.do.
+const campusGates = [-1, 1].map(side => ({ x: -3960 - side * 3, z: 2122 + side * 7.5 }));
+const gateYaw = -0.38, gateCos = Math.cos(gateYaw), gateSin = Math.sin(gateYaw);
+const horseBase = { x: -4085, z: 2129, width: 6, depth: 5 };
+// Extend the handrails to dry land at both ends. Heights are refreshed when
+// the detailed terrain tile is built, without retaining the mesh.
+const pondDeck = { start: -4039, count: 12, tops: new Float32Array(12).fill(NaN) };
+function deckZ(x) {
+  return 2165 - (x + 4036) * 0.04;
+}
+let campusPond;
+function indexCampusPond(areas) {
+  campusPond = areas.find(([kind, , p]) => kind === 'water' && pointIn(-4020, 2145, p))?.[2];
+}
+
+function campusObstacle(x, z) {
+  if (x < -4056 || x > -3983 || z < 2122 || z > 2192) {
+    if (Math.abs(x - horseBase.x) < horseBase.width / 2 + 0.35 &&
+        Math.abs(z - horseBase.z) < horseBase.depth / 2 + 0.35) return true;
+    for (const gate of campusGates) {
+      const dx = x - gate.x, dz = z - gate.z;
+      if (Math.abs(dx * gateCos - dz * gateSin) < 1.85 &&
+          Math.abs(dx * gateSin + dz * gateCos) < 1.85) return true;
+    }
+    return false;
+  }
+  if (x >= pondDeck.start && x <= pondDeck.start + pondDeck.count * 2) {
+    const offset = Math.abs(z - deckZ(x));
+    if (offset <= 1.35) return false;
+    if (offset < 2.25) return true;
+  }
+  return !!campusPond && pointIn(x, z, campusPond);
+}
+
+function campusDeckHeight(x, z, ground) {
+  const along = x - pondDeck.start, length = pondDeck.count * 2;
+  if (along < -1 || along > length + 1 || Math.abs(z - deckZ(x)) > 1.45) return ground;
+  const u = clamp((along - 1) / 2, 0, pondDeck.count - 1), i = Math.floor(u);
+  const top = lerp(pondDeck.tops[i], pondDeck.tops[Math.min(i + 1, pondDeck.count - 1)], u - i);
+  if (!Number.isFinite(top)) return ground;
+  return lerp(ground, Math.max(ground, top), Math.min(1, along + 1, length + 1 - along));
+}
+
 function campusBoundary(t) {
   if (t.x > -3934 || t.x + tileSize < -4434 || t.z > 2425 || t.z + tileSize < 1675) return;
   return t.as.find(([kind, name]) => kind === 'university' && name === '경남대학교')?.[2];
@@ -89,11 +131,10 @@ function addCampusGrounds(t, pos, n) {
   }
 
   // Paired granite gate markers, clear of the approach lane.
-  for (const side of [-1, 1]) {
-    const x = -3960 - side * 3, z = 2122 + side * 7.5;
+  for (const { x, z } of campusGates) {
     if (!owns(x, z)) continue;
     const y = height(x, z);
-    box(x, y + 2.4, z, 2.8, 7.2, 2.8, 0xddd3bf, -0.38);
+    box(x, y + 2.4, z, 2.8, 7.2, 2.8, 0xddd3bf, gateYaw);
     box(x, y + 6.2, z, 3.2, 0.5, 3.2, 0x616a74, -0.38);
     box(x + 1.32, y + 3.6, z + 0.53, 0.11, 3.5, 1.15, 0x245482, -0.38);
   }
@@ -101,7 +142,7 @@ function addCampusGrounds(t, pos, n) {
   if (owns(-4085, 2129)) {
     const y = height(-4085, 2129);
     const bronze = 0x405553;
-    box(-4085, y + 0.3, 2129, 6, 2.4, 5, 0x857768);
+    box(horseBase.x, y + 0.3, horseBase.z, horseBase.width, 2.4, horseBase.depth, 0x857768);
     box(-4085, y + 2, 2129, 4.5, 1, 3.7, 0xb4a58d);
     box(-4085, y + 4.9, 2129, 3.5, 1.6, 1.5, bronze, 0, 0.86);
     box(-4084, y + 6.8, 2129, 1.1, 2.1, 1, bronze, 0, -0.2);
@@ -117,11 +158,12 @@ function addCampusGrounds(t, pos, n) {
 
   // Pond crossing on the east-west footway, and terraced seating on
   // the west edge of the main field. Terrain samples stay unmodified.
-  for (let i = 0; i < 10; i++) {
-    const x = -4036 + i * 2, z = 2165 - i * 0.08;
+  for (let i = 0; i < pondDeck.count; i++) {
+    const x = pondDeck.start + 1 + i * 2, z = deckZ(x);
     if (!owns(x, z)) continue;
     const y = height(x, z);
-    box(x, y, z, 1.98, 0.82, 3.8, 0xac7851, 0.04);
+    pondDeck.tops[i] = y + 0.41;
+    box(x, y, z, 2.01, 0.82, 3.8, 0xac7851, 0.04);
     for (const side of [-1, 1]) {
       box(x, y + 0.85, z + side * 1.8, 0.19, 1.2, 0.19, 0x564639);
       box(x, y + 1.46, z + side * 1.8, 2.05, 0.16, 0.18, 0x795538, 0.04);

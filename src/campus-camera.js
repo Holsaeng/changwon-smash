@@ -44,6 +44,15 @@ function campusDrag(dx, dy) {
   campusLens.tilt = clamp(campusLens.tilt - dy * 0.004, -1.49, 1.49);
 }
 
+function campusBlocked(x, z) {
+  if (campusObstacle(x, z)) return true;
+  let blocked = false;
+  nearby(x, z, 120, (b) => {
+    if (!blocked && !b.dead && pointIn(x, z, b.poly)) blocked = true;
+  });
+  return blocked;
+}
+
 function campusMove(dt) {
   const first = pointers.size === 1 && pointers.values().next().value;
   const hold = first && clock - first.time >= 0.2 && (!first.moved || first.walking);
@@ -60,18 +69,26 @@ function campusMove(dt) {
   const x = clamp(nav.x + (side * c - forward * s) * speed, -4595, -3595);
   const z = clamp(nav.z - (side * s + forward * c) * speed, 1664, 2664);
   if (walk) {
-    let blocked = false;
-    nearby(x, z, 120, (b) => {
-      if (!b.dead && pointIn(x, z, b.poly)) blocked = true;
-    });
-    if (blocked) return;
+    // Keep long frames from skipping the narrow railings. Slide along a free axis.
+    const steps = Math.max(1, Math.ceil(dt * 6 / 0.6));
+    const dx = (x - nav.x) / steps, dz = (z - nav.z) / steps;
+    for (let i = 0; i < steps; i++) {
+      const nx = nav.x + dx, nz = nav.z + dz;
+      if (!campusBlocked(nx, nz)) {
+        nav.x = nx;
+        nav.z = nz;
+      } else if (Math.abs(dx) > 1e-8 && !campusBlocked(nx, nav.z)) nav.x = nx;
+      else if (Math.abs(dz) > 1e-8 && !campusBlocked(nav.x, nz)) nav.z = nz;
+      else break;
+    }
+    return;
   }
   nav.x = x;
   nav.z = z;
 }
 
 function campusPose(y) {
-  if (campusLens.mode === 'walk') y = hallWalkHeight(cam.x, cam.z, y);
+  if (campusLens.mode === 'walk') y = campusDeckHeight(cam.x, cam.z, hallWalkHeight(cam.x, cam.z, y));
   const { tilt, height } = campusLens;
   const reach = Math.cos(tilt);
   camera.position.set(cam.x, y + height, cam.z);
