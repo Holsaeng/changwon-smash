@@ -38,6 +38,24 @@ function makeWorld() {
   return g;
 }
 
+test('tree waves share corners without changing the triangles at either zoom level', () => {
+  const g = makeWorld();
+  for (const [source, expected] of [
+    [new g.THREE.DodecahedronGeometry(1), 20],
+    [new g.THREE.IcosahedronGeometry(1), 12],
+  ]) {
+    const geo = g.indexedCrown(source);
+    assert.equal(geo.attributes.position.count, expected);
+    assert.equal(geo.index.count, source.attributes.position.count);
+    for (let i = 0; i < geo.index.count; i++) {
+      const j = geo.index.getX(i);
+      for (const axis of ['getX', 'getY', 'getZ']) {
+        assert.ok(geo.attributes.position[axis](j) === source.attributes.position[axis](i));
+      }
+    }
+  }
+});
+
 function checkTrees(tile, testPoint, dead) {
   let count = 0;
   for (const [index, tree] of tile.treeData.entries()) {

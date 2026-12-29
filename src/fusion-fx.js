@@ -10,7 +10,7 @@ CityFX.prototype.fusion = function (id, x, y, z, r) {
   if (!Object.hasOwn(fusionStyles, id) || ![x, y, z, r].every(Number.isFinite) || r <= 0) return;
   const style = fusionStyles[id];
   const c = this.fusions.alloc();
-  Object.assign(c, { x, y, z, r, t: 0, seed: rand(0, TAU), style });
+  Object.assign(c, { id, x, y, z, r, t: 0, seed: rand(0, TAU), style });
   // Freeze the direction of the crossfire at launch, even if the camera moves.
   const frame = this.camera.matrixWorld.elements;
   c.dx = frame[0];
@@ -37,6 +37,10 @@ function drawFusion(fx, c) {
   return true;
 }
 
+const stormLeaf = color(0x83ad38);
+const stormLeafTip = color(0xd2d84a);
+const liftedPavement = color(0x657284);
+
 // Hot fragments rise along tapering spirals and peel away from the funnel.
 function firestorm(fx, c, u, opacity, low) {
   const turns = low ? 3 : 5;
@@ -47,6 +51,26 @@ function firestorm(fx, c, u, opacity, low) {
   const angle = c.seed + (fx.reducedMotion ? 0 : u * 6.7 + pull * 1.6);
   const radius = c.r * (1 - 0.67 * pull + 0.67 * rise);
   const lift = Math.min(c.r * 1.12, 215) * (0.09 + 0.91 * rise);
+  // Sample the same vortex analytically at staggered heights. No new
+  // particle allocations or random draws that could affect boss movement.
+  if (!fx.reducedMotion) {
+    const count = low ? 6 : 15;
+    for (let i = 0; i < count; i++) {
+      const t = (u - (i % 5) * 0.065) * 1.46;
+      if (t <= 0 || t >= 1) continue;
+      const a = angle + i * 2.4 + 1.4 * t;
+      const d = c.r * (0.94 - 0.67 * smooth(3 * t) + 0.49 * t * t);
+      const x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
+      const y = c.y + 3 + Math.min(c.r * 1.2, 235) * t * (0.75 + 0.22 * Math.sin(i));
+      const s = Math.min(7, c.r * 0.038) * opacity * smooth(t * 8) * (1 - smooth((t - 0.8) * 5));
+      if (i % 3) {
+        fx.boxPart(x, y, z, t * 17, a, Math.cos(a * 2), 0, 0, 0,
+          s * 1.6, s * 0.14, s * 0.74, i % 2 ? stormLeaf : stormLeafTip);
+      } else {
+        fx.flares.add(x, y, z, s * 0.51, s * 2.4, s * 0.51, amber);
+      }
+    }
+  }
   for (let j = 0; j < turns; j++) {
     for (let i = 0; i <= steps; i++) {
       const f = i / steps;
@@ -121,8 +145,18 @@ function collision(fx, c, u, opacity, low) {
   const size = Math.max(15, c.r * 0.33) * opacity;
   const flash = size * (fx.reducedMotion ? 0.42 : 1 - 0.85 * smooth((u - 0.18) / 0.24));
   fx.fire.add(c.x, y, c.z, flash, flash * 1.25, flash, ice);
-  // Dust jets spread from the seam. Reuse the soft sprite batch, without
-  // reserving any of the debris pool across frames.
+  // Two incoming wakes compress into the seam, then vent to either side.
+  if (!fx.reducedMotion && u < 0.29) {
+    const travel = smooth(u / 0.22);
+    const w = c.r * (0.48 - 0.26 * travel);
+    const h = c.r * (0.14 + 0.4 * travel);
+    const fade = 0.74 * (1 - smooth((u - 0.19) * 10));
+    for (let side = -1; side <= 1; side += 2) {
+      const d = c.r * side * (0.87 - 0.83 * travel);
+      fx.puffMesh.add(c.x + d * c.dx, c.y + h * 0.28, c.z + d * c.dz, w, h, 1,
+        fx.raining ? impactMist : fx.smokeColor, fade);
+    }
+  }
   if (!fx.reducedMotion && u > 0.16) {
     const count = low ? 2 : 4;
     for (let i = -count; i <= count; i++) {
@@ -130,10 +164,11 @@ function collision(fx, c, u, opacity, low) {
       const t = (u - 0.16 - Math.abs(offset) * 0.17) * 1.55;
       if (t <= 0 || t >= 1) continue;
       const rise = easeOut(t);
-      const side = c.r * offset * (0.53 + 0.32 * rise);
-      const height = c.r * rise * (1.1 - 0.43 * Math.abs(offset) + 0.13 * Math.cos(i * 4.1));
+      const side = c.r * offset * (0.13 + 0.81 * rise);
+      const height = c.r * rise * (fx.raining ? 0.7 : 1) *
+        (1.1 - 0.43 * Math.abs(offset) + 0.13 * Math.cos(i * 4.1));
       fx.puffMesh.add(c.x + side * c.dx, c.y + height * 0.63, c.z + side * c.dz,
-        c.r * (0.33 + 0.26 * rise), height * 1.54, 1, i % 2 ? fx.smokeColor : cream,
+        c.r * (0.33 + 0.26 * rise), height * 1.54, 1, fx.raining ? impactMist : i % 2 ? fx.smokeColor : cream,
         0.69 * opacity * (1 - t));
     }
   }
@@ -205,10 +240,13 @@ function fracture(fx, c, u, opacity, low) {
         if (h <= 0) continue;
         fx.fire.add(p.x, y + h * 0.48, p.z, w * 2.5, h, w * 2.5, p.water ? aqua : flame);
         if (!p.water && !fx.reducedMotion && (!low || j % 2)) {
-          const drift = c.r * 0.13 * flight;
-          const rock = w * 1.43 * (1 - smooth((flight - 0.78) / 0.22));
-          fx.boxPart(p.x + dx * drift, y + h, p.z + dz * drift, angle, flight * 6, angle * 2,
-            0, 0, 0, rock, rock * 0.67, rock, impactBasalt);
+          // Slabs hinge away from the crack and settle back onto the slope.
+          const side = j % 2 ? 1 : -1;
+          const lip = side * w * (1.3 + rise);
+          const slab = w * 2.2 * smooth(flight * 8) * (1 - smooth((flight - 0.8) * 5));
+          fx.boxPart(p.x - dz * lip, p.y + 0.5 * h, p.z + dx * lip,
+            -angle, side * rise * 0.84, 0.24 * rise, 0, 0, 0,
+            slab * 1.62, slab * 0.28, slab, liftedPavement);
         }
       }
       fx.strips.end();

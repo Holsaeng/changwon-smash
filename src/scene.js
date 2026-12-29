@@ -187,7 +187,12 @@ function adaptResolution(dt) {
   if (sampleTime < 2.5) return;
   const fps = sampleFrames / sampleTime;
   sampleTime = sampleFrames = 0;
-  const next = clamp(resolutionScale + (fps < 33 ? -0.12 : fps > 55 ? 0.06 : 0), 0.7, 1);
+  // On severely limited touch devices, avoid repeatedly reallocating the
+  // framebuffer through two intermediate sizes. Keep the same quality floor
+  // and gradual recovery. Manual settings are handled above.
+  const next = touchRenderer && fx?.limitDetails && fps < 20
+    ? 0.7
+    : clamp(resolutionScale + (fps < 33 ? -0.12 : fps > 55 ? 0.06 : 0), 0.7, 1);
   if (Math.abs(next - resolutionScale) > 0.01) {
     resolutionScale = next;
     applyPixelRatio();
@@ -267,6 +272,12 @@ function addCloudShade(material) {
       skyPalette +
       `
    uniform float uCloudShade;
+   uniform vec4 uStreetFront, uStreetLight;
+   float streetReflection(vec2 p){
+     vec2 d=(p-uStreetFront.xy)*uStreetFront.z;
+     float gap=abs(length(d)-uStreetFront.w);
+     return (1.-smoothstep(.012,.14,gap))*(1.-smoothstep(.72,1.,uStreetFront.w));
+   }
   ` +
       shader.fragmentShader
         .replace(
@@ -309,6 +320,9 @@ function makeSkyDome() {
     uSunset: { value: 0 },
     uRainFilm: { value: 0 },
     uFallingLight: { value: new T.Vector4(0, 0, 0, 0) },
+    uStreetFront: { value: new T.Vector4(0, 0, 0, 0) },
+    uStreetLight: { value: new T.Vector4(0, 0, 0, 0) },
+    uPierWake: { value: new T.Vector4(0, 0, 0, 0) },
     uTime: { value: 0 },
   };
   const mat = new T.ShaderMaterial({
@@ -479,7 +493,10 @@ function applyAtmosphere(mode) {
     rainMesh.visible = mode === 'rain';
     if (mode === 'rain') updateRain(0);
   }
-  if (fx && fx.setNight) fx.setNight(mode === 'night' || mode === 'rain');
+  if (fx) {
+    fx.raining = mode === 'rain';
+    fx.setNight?.(mode === 'night' || fx.raining);
+  }
   const y = typeof heights !== 'undefined' && heights ? surface(cam.x, cam.z) : 0;
   sun.position.set(cam.x + sunOffset.x, sunOffset.y + y, cam.z + sunOffset.z);
   sun.target.position.set(cam.x, y, cam.z);
@@ -490,6 +507,68 @@ function setWeather(mode) {
   setWeatherVar(mode);
   night = mode === 'night';
   applyAtmosphere(mode);
+}
+// A single wave in the existing city passes. It never moves game objects or
+// writes to instance buffers. Give a combo priority over its delayed tool hits.
+const streetWave = { age: 0, duration: 0, pinch: false, combo: false, pier: null };
+function clearStreet() {
+  streetWave.duration = 0;
+  streetWave.pier = null;
+  skyUni.uStreetFront.value.z = 0;
+  skyUni.uStreetLight.value.set(0, 0, 0, 0);
+  skyUni.uPierWake.value.set(0, 0, 0, 0);
+}
+function startStreetWave(tool, x, z, r) {
+  const w = streetWave;
+  const combo = tool === 'fusion';
+  if (tool === 'restore') {
+    const front = skyUni.uStreetFront.value;
+    if (Math.hypot(x - front.x, z - front.y) <= r) clearStreet();
+    return;
+  }
+  if (!combo && w.combo && w.duration) return;
+  if (!(r > 0) || !Number.isFinite(x + z + r)) return;
+  clearStreet();
+  w.age = 0;
+  w.combo = combo;
+  w.pinch = combo && fx.fusions.live.at(-1)?.id === 'collapse';
+  w.duration = w.pinch ? 0.73 : combo ? 0.68 : 0.52;
+  const range = clamp(r * 1.72, 65, 560);
+  skyUni.uStreetFront.value.set(x, z, 1 / range, 0);
+  const cool = w.pinch || tool === 'bolt' || tool === 'bolt_end' || tool === 'laser' || tool === 'ufo_beam';
+  const light = skyUni.uStreetLight.value;
+  if (cool) light.set(0.27, 0.72, 1, 0);
+  else light.set(1, 0.51, 0.15, 0);
+  if (fx.reducedMotion) light.multiplyScalar(0.22);
+  if (!fx.reducedMotion && fx.isWater(x, z)) {
+    let nearest = range;
+    for (const p of machangBridge.zones) {
+      if (!p.isPylon || p.dead) continue;
+      const distance = Math.hypot(p.x - x, p.z - z);
+      if (distance < nearest) {
+        nearest = distance;
+        w.pier = p;
+      }
+    }
+  }
+}
+function updateStreetWave(dt) {
+  const w = streetWave;
+  if (!w.duration) return;
+  w.age += dt;
+  if (w.age >= w.duration) return clearStreet();
+  const u = w.age / w.duration;
+  const front = skyUni.uStreetFront.value;
+  front.w = w.pinch ? (u < 0.297 ? 0.8 * (1 - u / 0.297) : (u - 0.297) / 0.703) : u * (1.42 - 0.42 * u);
+  const light = skyUni.uStreetLight.value;
+  light.w = fx.reducedMotion ? 0 : 1 - u * u;
+  if (w.pier) {
+    const p = w.pier;
+    const d = Math.hypot(p.x - front.x, p.z - front.y);
+    const wake = skyUni.uPierWake.value;
+    if (p.dead || front.w / front.z < d - 28) wake.set(0, 0, 0, 0);
+    else wake.set(p.x, p.z, (p.x - front.x) / Math.max(1, d), (p.z - front.y) / Math.max(1, d));
+  }
 }
 function initScene() {
   scene = new T.Scene();
@@ -532,6 +611,7 @@ function initScene() {
   landmarkProps = typeof createLandmarkProps === 'function' ? createLandmarkProps(scene) : null;
   traffic = new MiniTraffic(scene);
   fx = new CityFX(scene, camera);
+  fx.clearStreet = clearStreet;
   fx.ground = surface;
   fx.mobileLoad = touchRenderer ? 0.3 : 0;
   fx.setSound(sfx);
@@ -539,6 +619,7 @@ function initScene() {
   let lastKick = -Infinity;
   fx.onImpact = (t, x, y, z, r) => {
     if (timeAttack.settling && t !== 'fusion') return;
+    startStreetWave(t, x, z, r);
     if (t === 'bolt' || t === 'bolt_end') {
       const first = t === 'bolt';
       // Keep light on the struck block. Cap camera kicks during overlapping chains.
@@ -1014,6 +1095,10 @@ let mobileBurst = false,
   shadowDeadline = 0;
 function updateMobileLoad(dt) {
   if (!touchRenderer) return;
+  // A large queue alone does not mean the device is struggling. Wait for
+  // sustained slow frames before thinning out secondary effects.
+  fx.slowFrames = clamp((fx.slowFrames || 0) + (dt > 0.045 ? 1 : -1), 0, 12);
+  fx.limitDetails = fx.slowFrames >= 6;
   mobileBurst = fusionWaves.length > 0 || fx.fusions.live.length > 0 || queue.length > 35;
   mobileBurstAge = mobileBurst ? mobileBurstAge + dt : 0;
   // Anticipate large impacts, then follow sustained frame pressure. Decay
@@ -1044,6 +1129,7 @@ function tick(now) {
   processActions(gameTime);
   if (typeof advanceTrees === 'function') advanceTrees(gameTime);
   fx.update(gameTime);
+  updateStreetWave(gameTime);
   if (skyUni.uRainFilm.value) updateRoadReflection(fx.casts.live, skyUni.uFallingLight.value);
   traffic.update(gameTime);
   if (
@@ -1098,5 +1184,5 @@ function flushSceneChanges() {
   if (mobileBurst && clock < shadowDeadline) return;
   renderer.shadowMap.needsUpdate = true;
   shadowDirty = false;
-  shadowDeadline = mobileBurst ? clock + 0.045 + 0.06 * fx.mobileLoad : 0;
+  shadowDeadline = mobileBurst ? clock + (fx.limitDetails ? 0.17 : 0.045 + 0.06 * fx.mobileLoad) : 0;
 }

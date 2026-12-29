@@ -461,6 +461,8 @@ function shadeRoads(shader) {
         float gloss=road*mix(.76,1.,streak*nearFilm);
         diffuseColor.rgb*=1.-road*.36;
         totalEmissiveRadiance+=gloss*(uHorizon*(.09+.68*glancing*glancing)+vec3(.48,.26,.08)*lamp);
+        if(uStreetFront.z>0.)
+          totalEmissiveRadiance+=uStreetLight.rgb*gloss*streetReflection(p)*.85;
         if(uFallingLight.w>0.){
           vec2 delta=(p-uFallingLight.xy)*uFallingLight.z;
           vec2 axis=dir.xz*inversesqrt(max(.01,dot(dir.xz,dir.xz)));
@@ -486,9 +488,28 @@ function updateRoadReflection(casts, light) {
   }
 }
 let canopyGeo, distantCanopyGeo, trunkGeo, leafMat, seaMat;
+// The flat-shaded crowns use neither UVs nor per-face vertex normals.
+// Share their corners so each instance evaluates the wave once per corner.
+function indexedCrown(source) {
+  const positions = source.attributes.position.array;
+  const vertices = [], indices = [], lookup = new Map();
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+    const key = x + ',' + y + ',' + z;
+    if (!lookup.has(key)) {
+      lookup.set(key, vertices.length / 3);
+      vertices.push(x, y, z);
+    }
+    indices.push(lookup.get(key));
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  return geometry;
+}
 function makeFoliage() {
-  canopyGeo = new T.DodecahedronGeometry(1);
-  distantCanopyGeo = new T.IcosahedronGeometry(1);
+  canopyGeo = indexedCrown(new T.DodecahedronGeometry(1));
+  distantCanopyGeo = indexedCrown(new T.IcosahedronGeometry(1));
   trunkGeo = new T.CylinderGeometry(0.18, 0.31, 1, 5);
   // Baked colour gradients keep the underside cool even when shadow maps
   // are disabled. A lighter distant mesh cuts down the hills' triangle count.
@@ -508,6 +529,30 @@ function makeFoliage() {
     geometry.computeVertexNormals();
   }
   leafMat = new T.MeshLambertMaterial({ flatShading: true, vertexColors: true });
+  // Deform only visible tree instances. A zero-scale tree stays zero-scale,
+  // and no persistent transform changes have to be undone after an impact.
+  leafMat.onBeforeCompile = (s) => {
+    s.vertexShader =
+      'uniform vec4 uStreetFront,uStreetLight;\n' +
+      s.vertexShader.replace('#include <project_vertex>', `
+        #include <project_vertex>
+        #ifdef USE_INSTANCING
+        if(uStreetLight.w>0. && instanceMatrix[1].y!=0.){
+          vec2 delta=instanceMatrix[3].xz-uStreetFront.xy;
+          float d2=dot(delta,delta);
+          float distanceFromFront=uStreetFront.w-sqrt(d2)*uStreetFront.z;
+          if(distanceFromFront>-.12 && distanceFromFront<.42){
+            float bend=smoothstep(-.12,.035,distanceFromFront)
+                      -1.24*smoothstep(.035,.23,distanceFromFront)
+                      +.24*smoothstep(.23,.42,distanceFromFront);
+            float tip=clamp(position.y+.5,0.,1.);
+            vec2 shift=delta*inversesqrt(max(1.,d2))*(tip*bend*uStreetLight.w*1.9);
+            mvPosition.xyz+=mat3(viewMatrix)*vec3(shift.x,0.,shift.y);
+            gl_Position=projectionMatrix*mvPosition;
+          }
+        }
+        #endif`);
+  };
 }
 function standTree(caps, trunks, i, tr) {
   if (tr.dead) {
@@ -925,6 +970,7 @@ function makeSea() {
       'varying vec3 seaPos;',
       'uniform float waterTime;',
       'uniform vec3 uSeaDeep,uSeaShallow,uSeaHorizon,uSeaGlint,uSunDir;',
+      'uniform vec4 uPierWake;',
       'float seaHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}',
       'float seaNoise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.0-2.0*f);return mix(mix(seaHash(i),seaHash(i+vec2(1.0,0.0)),u.x),mix(seaHash(i+vec2(0.0,1.0)),seaHash(i+vec2(1.0,1.0)),u.x),u.y);}',
     ].join('\n');
@@ -966,6 +1012,18 @@ function makeSea() {
       'float glintPeak=smoothstep(.52,.97,glintLine)*smoothstep(.26,.72,seaN2);',
       'seaSpec*=mix(1.0,.68+glintPeak*2.25,seaDetail);',
       'vec3 seaEmissive=uSeaGlint*seaSpec*(0.45+0.55*seaMed)+uSeaHorizon*seaFres*0.14;',
+      // Split the moving crest around an intact tower foundation. The two
+      // lobes travel away from the impact and disperse into the sea noise.
+      `if(dot(uPierWake.zw,uPierWake.zw)>.5){
+         vec2 local=seaP-uPierWake.xy;
+         float along=dot(local,uPierWake.zw);
+         float across=abs(dot(local,vec2(-uPierWake.w,uPierWake.z)));
+         float trail=1.-smoothstep(20.,110.,abs(along-20.));
+         float path=22.+max(0.,along)*.35+5.*(seaN3-.5);
+         float split=1.-smoothstep(2.,14.,abs(across-path));
+         float crest=streetReflection(seaP);
+         seaEmissive+=vec3(.65,.94,1.)*split*trail*(.25+seaN2)*crest*uStreetLight.w;
+       }`,
     ].join('\n');
     sh.fragmentShader =
       seaHelpers +

@@ -855,7 +855,11 @@ function undo() {
   specialQueue = specialQueue.filter((e) => e.turn !== turn);
   for (let e of queue) e.b.pending = !e.turn.restore;
   if (hadQueued || turn.tool !== 'smash') fx.clear();
-  else fx.clearScorch?.(turn.x, turn.z, turn.r ?? 24);
+  else {
+    fx.clearScorch?.(turn.x, turn.z, turn.r ?? 24);
+    fx.clearStreet?.();
+    for (const b of turn.changes) fx.clearCollapse?.(b.x, b.z, 0);
+  }
   if (turn.treeChanges?.length) undoTrees(turn);
   for (let b of turn.changes) {
     toggle(b, turn.restore);
@@ -960,6 +964,8 @@ function resetArea(radius = 600) {
   if (timeAttack.active || inTour()) return;
   cancelAreaFusions(cam.x, cam.z, radius);
   fx.clearScorch?.(cam.x, cam.z, radius);
+  fx.clearCollapse?.(cam.x, cam.z, radius);
+  fx.clearStreet?.();
   let targets = [];
   for (let b of broken) if (Math.hypot(b.x - cam.x, b.z - cam.z) <= radius) targets.push(b);
   let removedQ = 0;

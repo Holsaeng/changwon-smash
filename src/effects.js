@@ -998,7 +998,8 @@
       this.stars = new Pool(660);
       this.scans = new Pool(96);
       this.decals = new Pool(192);
-      this.pools = [this.casts, this.fusions, this.pieces, this.puffs, this.stars, this.scans, this.decals];
+      this.collapses = new Pool(16);
+      this.pools = [this.casts, this.fusions, this.pieces, this.puffs, this.stars, this.scans, this.decals, this.collapses];
       const solid = new T.MeshLambertMaterial();
       const glow = new T.MeshBasicMaterial({
         blending: T.AdditiveBlending,
@@ -1106,6 +1107,7 @@
     }
     clear() {
       this.audio.stop();
+      this.clearStreet?.();
       this.pools.forEach((p) => p.clear());
       this.batches.forEach((b) => {
         b.mesh.visible = false;
@@ -1556,6 +1558,7 @@
     }
     restoreBuilding(b) {
       b = this.dimensions(b);
+      this.clearCollapse(b.x, b.z, 0);
       for (const pool of [this.pieces, this.puffs]) {
         const a = pool.live;
         for (let i = 0; i < a.length; i++) if (a[i].bx === b.x && a[i].bz === b.z) a[i].life = 0;
@@ -1590,7 +1593,7 @@
       return this.mobileLoad ? Math.round(1660 - 760 * this.mobileLoad) : this.pieces.max;
     }
     dust(x, y, z, dx, dy, dz, size, life, c, bx, bz) {
-      const limit = this.mobileLoad ? Math.round(420 - 180 * this.mobileLoad) : this.puffs.max;
+      const limit = this.limitDetails ? 140 : this.mobileLoad ? Math.round(420 - 180 * this.mobileLoad) : this.puffs.max;
       const p = this.puffs.alloc(limit);
       p.x = x;
       p.y = y;
@@ -1657,6 +1660,7 @@
       const budget = dense ? 7 : crowded ? 12 : live < 700 ? 36 : live < 1600 ? 17 : 8;
       const wall = color(b.color ?? 0xdbcdbb),
         roof = color(b.roof ?? 0x96a9ad);
+      startCollapse(this, b, x, z, wall, roof);
       const h = Math.max(1, b.h),
         big = tool === 'meteor' || tool === 'singularity',
         wind = tool === 'vortex';
@@ -2078,7 +2082,7 @@
         }
       }
       const above = p.y - p.floor;
-      if (above < 17) {
+      if (above < 17 && (!this.limitDetails || p.sx > 3 || p.sy > 4)) {
         const w = Math.min(25, 2 + Math.abs(e[0]) + Math.abs(e[4]) + Math.abs(e[8]));
         const d = Math.min(25, 2 + Math.abs(e[2]) + Math.abs(e[6]) + Math.abs(e[10]));
         this.shadows.add(p.x, p.floor + 0.19, p.z, w, d, 1, shadow, 0.27 * k * sat(1 - above / 17));
@@ -2140,6 +2144,7 @@
         u = t / p.life,
         d = t * (1 - 0.44 * u);
       const s = p.size * (0.13 + 0.87 * easeOut(u));
+      if (this.limitDetails && (u > 0.84 || s < 2)) return true;
       const col = p.c === smoke ? this.smokeColor : p.c;
       this.puffMesh.add(
         p.x + p.vx * d,
@@ -3283,6 +3288,7 @@
       this.fusions.sweep((c) => drawFusion(this, c));
       this.casts.sweep((c) => this.drawCast(c));
       this.scans.sweep((p) => this.drawScan(p));
+      this.collapses.sweep((p) => drawCollapse(this, p));
       this.pieces.sweep((p) => this.drawPiece(p));
       this.puffs.sweep((p) => this.drawDust(p));
       this.stars.sweep((p) => this.drawStar(p));

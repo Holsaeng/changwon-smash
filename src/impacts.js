@@ -3,6 +3,7 @@
 const impactInk = color(0x342239);
 const impactCrust = color(0x663928);
 const impactBasalt = color(0x574c50);
+const impactMist = color(0xb6d7e8);
 
 function impactState(fx, c) {
   return (c.impactState ??= { water: fx.isWater(c.x, c.z), sounds: 0, faults: null });
@@ -61,6 +62,31 @@ function strikeWedge(fx, x, y, z, dx, dy, dz, len, width, tint, opacity) {
   }
 }
 
+// The wet plume travels a shorter distance and falls before the dry dust.
+// Draw directly into the existing sprite and glint batches. The phase is a
+// pure function of the impact clock so detail changes cannot affect damage.
+function groundWake(fx, c, size, age) {
+  const wet = fx.raining;
+  const k = age * (wet ? 1.55 : 1);
+  if (k >= 1 || fx.reducedMotion) return;
+  const count = fx.mobileLoad > 0.74 ? 2 : fx.mobileLoad ? 4 : 7;
+  const fade = 1 - smooth((k - 0.28) / 0.72);
+  const reach = easeOut(k);
+  const d = size * (0.22 + (wet ? 0.72 : 0.95) * reach);
+  const w = size * (0.44 + 0.56 * k);
+  for (let i = 0; i < count; i++) {
+    const a = c.seed + i * 2.4;
+    const dx = Math.cos(a), dz = Math.sin(a);
+    const x = c.x + dx * d, z = c.z + dz * d;
+    fx.puffMesh.add(x, c.y + w * (wet ? 0.15 : 0.23), z,
+      w * 1.4, w * (wet ? 0.42 : 0.72), 1, wet ? impactMist : fx.smokeColor, fade * 0.63);
+    if (!wet) continue;
+    const h = size * (0.18 + (i % 3) * 0.07) * 4 * k * (1 - k);
+    const drop = size * 0.032 * fade;
+    fx.flares.add(x, c.y + h, z, drop, drop * 3.4, drop, ice);
+  }
+}
+
 function drawSmashAccent(fx, c) {
   const state = impactState(fx, c);
   if (state.water) return; // Water has its own splash and ripple.
@@ -72,16 +98,7 @@ function drawSmashAccent(fx, c) {
     (2 * fx.camera.position.distanceTo(c)) /
     ((globalThis.innerHeight || 800) * fx.camera.projectionMatrix.elements[5]);
   const size = clamp(c.r * 1.2, unit * 33, unit * 95);
-  // Separate the low rolling dust from the upward shards. Skip secondary
-  // sprites when several casts overlap on a touch renderer.
-  const dust = fx.mobileLoad > 0.74 ? 0 : fx.mobileLoad ? 3 : 5;
-  for (let i = 0; i < dust; i++) {
-    const a = c.seed + (i * TAU) / dust;
-    const d = size * (0.22 + 0.95 * easeOut(k));
-    const w = size * (0.44 + 0.56 * k);
-    fx.puffMesh.add(c.x + Math.cos(a) * d, c.y + w * 0.23, c.z + Math.sin(a) * d,
-      w * 1.4, w * 0.72, 1, fx.smokeColor, fade * 0.63);
-  }
+  groundWake(fx, c, size, k);
   // Two staggered fans: short lateral shards, then long rising punches.
   for (let i = 0; i < 10; i++) {
     const a = c.seed + (i * TAU) / 10;
@@ -137,6 +154,7 @@ function drawMeteorAccent(fx, c) {
     }
     return;
   }
+  if (!state.water) groundWake(fx, c, c.r, t / 0.78);
   // Parabolic streaks evaluated at several past instants; trail and fragment
   // coincide even if the camera rotates or a frame spans the point of impact.
   for (let i = 0; i < 13; i++) {
@@ -245,9 +263,9 @@ function drawQuakeAccent(fx, c) {
           p.y + h * 0.53,
           z,
           cloud,
-          cloud * 0.9,
+          cloud * (fx.raining && !p.water ? 0.53 : 0.9),
           1,
-          p.water ? white : fx.smokeColor,
+          p.water ? white : fx.raining ? impactMist : fx.smokeColor,
           rise * 0.58,
         );
       }

@@ -55,3 +55,17 @@ test('rapid hits anticipate crowded scenes, preserve full desktop shadow cadence
     else assert.equal(updates, 60);
   }
 });
+
+test('secondary detail adapts only to sustained slow frames on touch devices', () => {
+  const g = simulation(true);
+  g.queue.length = 300;
+  for (let i = 0; i < 5; i++) g.frame(0.055);
+  assert.equal(g.fx.limitDetails, false);
+  g.frame(0.055);
+  assert.equal(g.fx.limitDetails, true);
+  for (let i = 0; i < 10; i++) g.frame(1 / 60);
+  assert.equal(g.fx.limitDetails, false);
+  const desktop = simulation(false);
+  for (let i = 0; i < 12; i++) desktop.frame(0.08);
+  assert.ok(!desktop.fx.limitDetails);
+});

@@ -70,6 +70,7 @@ const facadeShader = `
  float lod=1.-smoothstep(.28,.94,pixel);
  float aa=min(.14,pixel*.53+.005);
  float winLight=0.;
+ float streetGlass=0.;
  vec3 winColor=vec3(1.,.64,.22);
  if(mode>=1. && mode<=4.){
   // High bits select the original pane pattern. Low bits are stable across all
@@ -83,6 +84,7 @@ const facadeShader = `
   vec2 border=abs(u-vec2(.5,.503))-width;
   float frame=max(border.x,border.y);
   float mask=1.-smoothstep(-aa,aa,frame);
+  streetGlass=mix(.30,mask,lod);
   float nearDetail=1.-smoothstep(.08,.33,pixel);
   vec3 pane=mix(vec3(.034,.096,.17),vec3(.24,.51,.69),a*.5+u.y*.5);
   if(mode==3.){
@@ -115,6 +117,7 @@ const facadeShader = `
  }else if(mode>=6.){
   vec2 edge=min(u,1.-u);
   float seam=1.-smoothstep(.0,.04+aa,min(edge.x,edge.y));
+  streetGlass=.12+seam*.45;
   if(mode==6.)diffuseColor.rgb*=1.-.15*seam*lod;
   if(mode==7.){
    float ridge=1.-smoothstep(.02,.08+aa,edge.x);
@@ -152,7 +155,12 @@ function makeFacade() {
         .replace('#include <color_fragment>', facadeShader)
         .replace(
           '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=winColor*winLight;',
+          `#include <emissivemap_fragment>
+           totalEmissiveRadiance+=winColor*winLight;
+           if(uStreetFront.z>0.){
+             vec2 worldXZ=cameraPosition.xz-(vViewPosition*mat3(viewMatrix)).xz;
+             totalEmissiveRadiance+=uStreetLight.rgb*streetGlass*streetReflection(worldXZ);
+           }`,
         );
   };
   return mat;
