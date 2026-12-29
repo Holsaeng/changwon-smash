@@ -10,6 +10,8 @@ const read = (name) => readFileSync('src/' + name, 'utf8').replace(/\r\n/g, '\n'
 const hash = (data) => createHash('sha256').update(data).digest('hex').slice(0, 12);
 const scripts = [
   'traffic',
+  'landmark-fx',
+  'fountain',
   'bridge',
   'landmarks',
   'city',

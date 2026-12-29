@@ -135,12 +135,16 @@ window.createMachangBridge = function createMachangBridge(scene) {
     white = 0xfff7e0,
     amber = 0xffba43,
     beacon = 0xff5149;
+  const cuts = [];
   const segments = Math.ceil(length / 26);
   for (let i = 0; i < segments; i++) {
     const a = (length * i) / segments,
       b = (length * (i + 1)) / segments;
     curZone = zoneIndexAt((a + b) * 0.5);
     curPylon = -1;
+    // Cross sections belong to the standing bank. Use the actual segment
+    // boundary, not the approximate gameplay hit radius.
+    if (curZone !== zoneIndexAt(a - 0.5 * length / segments)) cuts.push({ d: a, right: curZone });
     const run = (r, y, w, h, c, batch = solids, over = 0.54) =>
       span(at(a, r, roadLevel(a) + y), at(b, r, roadLevel(b) + y), w, h, c, batch, up, over);
     run(0, -3.7, 19, 3.5, blue);
@@ -200,6 +204,7 @@ window.createMachangBridge = function createMachangBridge(scene) {
       column(d, side * 18.68, h + 2, 160, 0.32, 3.9, 0x87daff, lights);
       column(d, r, 160, 163, 6.2, 8.8, blue);
       column(d, r, 163, 165, 6.2, 8.8, chalk);
+      for (let j = solids.length - 5; j < solids.length; j++) solids[j].part = side < 0 ? 1 : 2;
       column(d, r, 165, 167, 1.85, 1.85, beacon, lights);
       for (const fan of [-1, 1]) {
         for (let k = 0; k < 15; k++) {
@@ -220,12 +225,14 @@ window.createMachangBridge = function createMachangBridge(scene) {
     curZone = pZone;
     curPylon = -1;
     cross(d, -15.8, 15.8, h - 8, 11, 7.2, chalk);
+    const firstBeam = solids.length;
     cross(d, -15.8, 15.8, 99, 7.5, 6.1, chalk);
     cross(d, -13.2, 13.2, 96.1, 7.65, 0.8, 0x77ceff, lights);
     for (let side of [-1, 1]) {
       span(at(d, 15 * side, 85), at(d, 8.7 * side, 98), 5.8, 2.3, chalk);
       span(at(d, 15 * side, h - 25), at(d, 8 * side, h - 8), 7.2, 3.8, stone);
     }
+    for (let j = firstBeam; j < solids.length; j++) solids[j].part = 3;
   }
   // Slim twin-arm lights and the navigation lights at the waterline.
   for (let d = 30; d < length; d += 53) {
@@ -254,6 +261,22 @@ window.createMachangBridge = function createMachangBridge(scene) {
     if (s.pylonZoneId >= 0 && s.pylonZoneId !== s.zoneId) zStays[s.pylonZoneId].push(i);
   }
 
+  // Extra slots are normally hidden. Keep the bridge in three draw calls.
+  const ZERO_MAT = new T.Matrix4().makeScale(0, 0, 0);
+  for (const cut of cuts) {
+    cut.slot = solids.length;
+    cross(cut.d, -12.5, 12.5, roadLevel(cut.d) - 2.8, 1.4, 5.1, 0x303745);
+    for (const offset of [-9, -4.5, 0, 4.5, 9])
+      column(cut.d, offset, roadLevel(cut.d) - 4.9, roadLevel(cut.d) - 0.6, 1.2, 2.2, 0x967260);
+  }
+  const spraySlot = lights.length;
+  const sprayCount = 12;
+  for (let i = 0; i < sprayCount * zones.length; i++)
+    lights.push({ mat: ZERO_MAT, color: i % 3 ? 0xf6ffff : 0x8dedff });
+  const cableCount = stays.length;
+  for (let i = 0; i < cableCount; i++)
+    stays.push({ mat: ZERO_MAT, color: 0xfffcf5 });
+
   function draw(items, material, name, shadow = false) {
     const mesh = new T.InstancedMesh(cube, material, items.length);
     const color = new T.Color();
@@ -263,7 +286,10 @@ window.createMachangBridge = function createMachangBridge(scene) {
     }
     mesh.castShadow = mesh.receiveShadow = shadow;
     mesh.name = name;
+    // Do not expand the bridge bounds to the origin for hidden spray/cord slots.
+    mesh.count = items === stays ? cableCount : items === lights ? spraySlot : items.length;
     mesh.computeBoundingSphere();
+    mesh.count = items.length;
     group.add(mesh);
     return mesh;
   }
@@ -273,7 +299,6 @@ window.createMachangBridge = function createMachangBridge(scene) {
   lightsMesh.material.color.setRGB(0.68, 0.66, 0.62);
   scene.add(group);
 
-  const ZERO_MAT = new T.Matrix4().makeScale(0, 0, 0);
   const _sphere = new T.Sphere();
   const _hitV = new V();
   const _tmpCol = new T.Color();
@@ -296,6 +321,7 @@ window.createMachangBridge = function createMachangBridge(scene) {
     for (let k = 0; k < lList.length; k++) {
       const idx = lList[k];
       lightsMesh.setMatrixAt(idx, dead ? ZERO_MAT : lights[idx].mat);
+      lightsMesh.setColorAt(idx, _tmpCol.setHex(lights[idx].color));
     }
     const cList = zStays[id];
     for (let k = 0; k < cList.length; k++) {
@@ -303,14 +329,24 @@ window.createMachangBridge = function createMachangBridge(scene) {
         st = stays[idx];
       const intact = !zones[st.zoneId].dead && (st.pylonZoneId < 0 || !zones[st.pylonZoneId].dead);
       cablesMesh.setMatrixAt(idx, intact ? st.mat : ZERO_MAT);
+      cablesMesh.setMatrixAt(idx + cableCount, ZERO_MAT);
+      cablesMesh.setColorAt(idx, _cDayCable);
     }
+    for (let i = 0; i < sprayCount; i++)
+      lightsMesh.setMatrixAt(spraySlot + id * sprayCount + i, ZERO_MAT);
   }
   function commitMatrices() {
+    for (const cut of cuts) {
+      const open = zones[cut.right - 1].dead !== zones[cut.right].dead;
+      for (let j = cut.slot; j < cut.slot + 6; j++) solidsMesh.setMatrixAt(j, open ? solids[j].mat : ZERO_MAT);
+    }
+    lightsMesh.instanceColor.needsUpdate = cablesMesh.instanceColor.needsUpdate = true;
     solidsMesh.instanceMatrix.needsUpdate = true;
     lightsMesh.instanceMatrix.needsUpdate = true;
     cablesMesh.instanceMatrix.needsUpdate = true;
     if (typeof shadowDirty !== 'undefined') shadowDirty = true;
   }
+  commitMatrices();
   function distToZoneDeck(id, x, z) {
     const pts = zoneSamples[id];
     let best2 = Infinity;
@@ -329,17 +365,173 @@ window.createMachangBridge = function createMachangBridge(scene) {
     return Math.sqrt(best2);
   }
 
-  function hit(x, z, r, tool) {
+  const transitions = new Map();
+  const transforms = Array.from({ length: 4 }, () => new T.Matrix4());
+  const tmp = new T.Matrix4(), pivot = new V(), along = new V(), axis = new V();
+  const p0 = new V(), p1 = new V(), bend = new V(), v = new V();
+  const unit = new V(0, 0, 1), rotation = new T.Quaternion(), size = new V();
+  const sat = (x) => Math.min(1, Math.max(0, x));
+
+  function drawCord(index, a, b) {
+    const len = v.subVectors(b, a).length();
+    if (len < 0.01) return cablesMesh.setMatrixAt(index, ZERO_MAT);
+    rotation.setFromUnitVectors(unit, v.divideScalar(len));
+    tmp.compose(v.lerpVectors(a, b, 0.5), rotation, size.set(1, 1, len));
+    cablesMesh.setMatrixAt(index, tmp);
+  }
+
+  function animate(zone, tool, x, z) {
+    if (typeof beginLandmarkFx !== 'function') return;
+    const dir = basis((zone.d0 + zone.d1) / 2);
+    const tx = {
+      age: 0, zone, tool, dir,
+      side: (x - zone.x) * dir.x + (z - zone.z) * dir.z < 0 ? -1 : 1,
+      cancel() {
+        if (!transitions.delete(zone)) return;
+        syncZone(zone.id);
+        commitMatrices();
+      },
+    };
+    if (!beginLandmarkFx(zone, zone.x, zone.z, tx)) return;
+    transitions.set(zone, tx);
+    drawTransition(tx);
+  }
+  function stop(zone) {
+    const tx = transitions.get(zone);
+    if (!tx) return;
+    tx.cancel();
+    endLandmarkFx(zone);
+  }
+
+  function drawTransition(tx) {
+    const { zone: q, age: t, dir, side, tool } = tx;
+    const reduced = typeof fx !== 'undefined' && fx?.reducedMotion;
+    const fall = q.dead && !reduced;
+    const half = (q.d1 - q.d0) / 2;
+    // Keep scoring, traffic and picking tied to q.dead. The moving members
+    // are a visual copy in their existing instance slots only.
+    if (fall && t < 0.94) {
+      axis.set(-dir.z, 0, dir.x);
+      const tilt = side * Math.min(0.48, 40 / half) * (tool === 'meteor' ? 1.2 : 1);
+      for (let k = 0; k < (q.isPylon ? 4 : 1); k++) {
+        const u = sat((t - 0.09 - k * 0.023) / 0.69);
+        const pitch = k === 0 ? tilt : k === 3 ? -0.8 : k === 1 ? 0.34 : -0.48;
+        const turn = transforms[k].makeRotationAxis(k === 1 || k === 2 ? dir : axis, pitch * u);
+        pivot.set(q.x, q.y, q.z);
+        v.copy(pivot).applyMatrix4(turn);
+        pivot.sub(v);
+        pivot.y -= (k === 0 ? q.y + 54 : 182) * u * u;
+        turn.setPosition(pivot);
+      }
+      for (const i of zSolids[q.id]) {
+        const s = solids[i];
+        solidsMesh.setMatrixAt(i, tmp.multiplyMatrices(transforms[s.part || 0], s.mat));
+      }
+      solidsMesh.instanceMatrix.needsUpdate = true;
+    } else if (q.dead) {
+      for (const i of zSolids[q.id]) solidsMesh.setMatrixAt(i, ZERO_MAT);
+      solidsMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Let the deck end of each stay sag while the tower anchor remains fixed.
+    for (const i of zStays[q.id]) {
+      const st = stays[i];
+      const other = st.zoneId === q.id ? st.pylonZoneId : st.zoneId;
+      if (other !== q.id && zones[other].dead) continue;
+      if (fall && t < 0.55) {
+        const u = t / 0.55;
+        along.setFromMatrixColumn(st.mat, 2);
+        p0.setFromMatrixPosition(st.mat).addScaledVector(along, -0.5);
+        p1.copy(p0).add(along).applyMatrix4(transforms[0]);
+        if (q.isPylon) p0.y -= u * u * 95;
+        bend.lerpVectors(p0, p1, 0.5);
+        bend.y -= 27 * u * u;
+        p1.lerp(bend, u * u);
+        bend.lerp(p0, u ** 4);
+        drawCord(i, p0, bend);
+        drawCord(i + cableCount, bend, p1);
+      } else if (q.dead) {
+        cablesMesh.setMatrixAt(i, ZERO_MAT);
+        cablesMesh.setMatrixAt(i + cableCount, ZERO_MAT);
+      }
+      const phase = (i % 15) / 15;
+      const pulse = !q.dead ? t / 0.6 - phase : tool === 'collapse' ? t / 0.19 + phase - 1 : t / 0.19 - phase;
+      if (!reduced && pulse >= 0 && pulse < 0.28)
+        cablesMesh.setColorAt(i, tool === 'bolt' || tool === 'collapse' ? _cCyan : _cGold);
+      else if (!waveActive) cablesMesh.setColorAt(i, _cDayCable);
+    }
+    cablesMesh.instanceColor.needsUpdate = cablesMesh.instanceMatrix.needsUpdate = true;
+    for (const i of zLights[q.id]) {
+      const s = lights[i], m = s.mat.elements;
+      const d = ((m[12] - q.x) * dir.x + (m[14] - q.z) * dir.z) * side;
+      const phase = sat(0.5 - d / (2 * half));
+      const on = q.dead ? fall && t < 0.12 * phase : reduced || t > 0.46 * phase;
+      lightsMesh.setMatrixAt(i, on ? s.mat : ZERO_MAT);
+      if (on && !reduced) lightsMesh.setColorAt(i, _tmpCol.setHex(s.color).lerp(_cCyan,
+        tool === 'bolt' ? 1 : q.dead ? 0 : sat(1 - (t - phase * 0.46) * 5)));
+    }
+    lightsMesh.instanceColor.needsUpdate = true;
+    if (fall && (tool === 'fracture' || tool === 'quake') && t < 0.49) {
+      // Dust at the joints precedes the fall. Recycle these slots for spray.
+      for (let i = 0; i < sprayCount; i++) {
+        const slot = spraySlot + q.id * sprayCount + i;
+        const u = (t - (i % 3) * 0.04) / 0.3;
+        if (u <= 0 || u >= 1) {
+          lightsMesh.setMatrixAt(slot, ZERO_MAT);
+          continue;
+        }
+        const joint = (i % 2 ? 1 : -1) * half * 0.96;
+        const spread = Math.floor(i / 2) * 4 - 10;
+        const r = 3 * Math.sin(Math.PI * u);
+        tmp.makeScale(r, r * 2, r).setPosition(q.x + dir.x * joint - dir.z * spread,
+          q.y + 14 * u, q.z + dir.z * joint + dir.x * spread);
+        lightsMesh.setMatrixAt(slot, tmp);
+      }
+    }
+    if (fall && t > 0.49) {
+      if (!tx.splashed) {
+        tx.splashed = true;
+        fx?.audio?.play('splash', q.x, 0, q.z);
+      }
+      // The water line follows the low end of the falling slab first.
+      for (let i = 0; i < sprayCount; i++) {
+        const f = (i >> 1) / (sprayCount / 2 - 1);
+        const u = (t - 0.49 - f * 0.23) / 0.58;
+        const slot = spraySlot + q.id * sprayCount + i;
+        if (u <= 0 || u >= 1) {
+          lightsMesh.setMatrixAt(slot, ZERO_MAT);
+          continue;
+        }
+        const distance = half * side * (0.83 - 1.66 * f);
+        const offset = (i % 2 ? 1 : -1) * (9 + 35 * u);
+        const x = q.x + dir.x * distance - dir.z * offset;
+        const z = q.z + dir.z * distance + dir.x * offset;
+        if (groundY(x, z) > 0.3) {
+          lightsMesh.setMatrixAt(slot, ZERO_MAT);
+          continue;
+        }
+        const h = Math.sin(Math.PI * u) * (1 - u) * (q.isPylon ? 44 : 28);
+        tmp.makeRotationAxis(dir, offset > 0 ? 0.55 : -0.55);
+        tmp.scale(size.set(3 + 8 * u, h, 4 + 7 * u)).setPosition(x, 0.42 * h, z);
+        lightsMesh.setMatrixAt(slot, tmp);
+      }
+    }
+    lightsMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function hit(x, z, r, tool, animated = true) {
     const destroyed = [];
     for (let i = 0; i < zones.length; i++) {
       const zObj = zones[i];
       if (zObj.dead) continue;
       const distCenter = Math.hypot(zObj.x - x, zObj.z - z);
       if (distCenter <= r + zObj.radius * 0.7 || distToZoneDeck(i, x, z) <= r + 15) {
+        stop(zObj);
         zObj.dead = true;
         syncZone(i);
-        if (typeof fx !== 'undefined' && fx && fx.spawnSteelCollapse) {
-          fx.spawnSteelCollapse(zObj.x, zObj.y, zObj.z, zObj.isPylon ? 72 : 52, true);
+        if (animated) {
+          animate(zObj, tool, x, z);
+          if (typeof fx !== 'undefined') fx?.audio?.play('steel', zObj.x, zObj.y, zObj.z);
         }
         destroyed.push({
           id: zObj.id,
@@ -356,19 +548,21 @@ window.createMachangBridge = function createMachangBridge(scene) {
     return destroyed;
   }
 
-  function restore(x, z, r) {
+  function restore(x, z, r, animated = true) {
     const restored = [];
     for (let i = 0; i < zones.length; i++) {
       const zObj = zones[i];
       if (!zObj.dead) continue;
       const distCenter = Math.hypot(zObj.x - x, zObj.z - z);
       if (distCenter <= r + zObj.radius * 0.8 || distToZoneDeck(i, x, z) <= r + 18) {
+        stop(zObj);
         zObj.dead = false;
         restored.push(zObj);
       }
     }
     if (restored.length) {
       for (let k = 0; k < restored.length; k++) syncZone(restored[k].id);
+      if (animated) for (const q of restored) animate(q, 'repair', x, z);
       commitMatrices();
       return restored.map((zObj) => ({
         id: zObj.id,
@@ -384,6 +578,7 @@ window.createMachangBridge = function createMachangBridge(scene) {
   }
 
   function reset() {
+    for (const q of transitions.keys()) stop(q);
     for (let i = 0; i < zones.length; i++) zones[i].dead = false;
     for (let i = 0; i < solids.length; i++) solidsMesh.setMatrixAt(i, solids[i].mat);
     for (let i = 0; i < lights.length; i++) lightsMesh.setMatrixAt(i, lights[i].mat);
@@ -462,7 +657,7 @@ window.createMachangBridge = function createMachangBridge(scene) {
     const darkWave = (isNight || isSunset) && cablesMesh.visible && group.visible;
     if (darkWave) {
       const mixAmt = isNight ? 1 : 0.68;
-      for (let i = 0; i < stays.length; i++) {
+      for (let i = 0; i < cableCount; i++) {
         const st = stays[i];
         const ph = (((st.u * 4.2 - animClock * 0.62) % 1) + 1) % 1;
         if (ph < 1 / 3) _tmpCol.copy(_cCyan).lerp(_cViolet, ph * 3);
@@ -479,6 +674,11 @@ window.createMachangBridge = function createMachangBridge(scene) {
       for (let i = 0; i < stays.length; i++) cablesMesh.setColorAt(i, _cDayCable);
       cablesMesh.instanceColor.needsUpdate = true;
       waveActive = false;
+    }
+    for (const tx of transitions.values()) {
+      tx.age += dt;
+      if (tx.age >= (tx.zone.dead ? 1.3 : 0.76)) stop(tx.zone);
+      else drawTransition(tx);
     }
   }
 

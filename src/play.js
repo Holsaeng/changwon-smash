@@ -455,10 +455,10 @@ function pushTurn(turn) {
   if (historyTurns.length > 60) historyTurns.shift();
   updateUndoBtn();
 }
-function applySpecialHit(x, z, r, usedTool, turn = null) {
+function applySpecialHit(x, z, r, usedTool, turn = null, visual = usedTool) {
   const hits = [];
   if (typeof machangBridge !== 'undefined' && machangBridge?.hit) {
-    const bh = machangBridge.hit(x, z, Math.max(r, 36), usedTool);
+    const bh = machangBridge.hit(x, z, Math.max(r, 36), visual);
     if (Array.isArray(bh) && bh.length) {
       for (const item of bh) {
         hits.push(item);
@@ -468,7 +468,7 @@ function applySpecialHit(x, z, r, usedTool, turn = null) {
     }
   }
   if (typeof landmarkProps !== 'undefined' && landmarkProps?.hit) {
-    const lh = landmarkProps.hit(x, z, Math.max(r, 28), usedTool);
+    const lh = landmarkProps.hit(x, z, Math.max(r, 28), visual);
     if (Array.isArray(lh) && lh.length) {
       for (const item of lh) {
         hits.push(item);
@@ -526,7 +526,7 @@ function applySpecialHit(x, z, r, usedTool, turn = null) {
 function applySpecialRestore(x, z, rBridge, rLandmark, silent = false, turn = null) {
   const items = [];
   if (typeof machangBridge !== 'undefined' && machangBridge?.restore) {
-    const br = machangBridge.restore(x, z, rBridge);
+    const br = machangBridge.restore(x, z, rBridge, !silent);
     if (Array.isArray(br) && br.length) {
       for (const item of br) {
         items.push(item);
@@ -536,7 +536,7 @@ function applySpecialRestore(x, z, rBridge, rLandmark, silent = false, turn = nu
     }
   }
   if (typeof landmarkProps !== 'undefined' && landmarkProps?.restore) {
-    const lr = landmarkProps.restore(x, z, rLandmark);
+    const lr = landmarkProps.restore(x, z, rLandmark, !silent);
     if (Array.isArray(lr) && lr.length) {
       for (const item of lr) {
         items.push(item);
@@ -875,7 +875,7 @@ function undo() {
           machangBridge?.zones?.[h.id]?.dead
         ) {
           const z = machangBridge.zones[h.id];
-          machangBridge.restore(z.x, z.z, 1);
+          machangBridge.restore(z.x, z.z, 1, false);
           totalDamage = Math.max(0, totalDamage - (h.val || 350));
           realDamage = Math.max(0, realDamage - (h.val || 350));
         } else if (
@@ -884,7 +884,7 @@ function undo() {
           landmarkProps?.items?.[h.id]?.dead
         ) {
           const it = landmarkProps.items[h.id];
-          landmarkProps.restore(it.x, it.z, 1);
+          landmarkProps.restore(it.x, it.z, 1, false);
           totalDamage = Math.max(0, totalDamage - (h.val || 120));
           realDamage = Math.max(0, realDamage - (h.val || 120));
         }
@@ -901,7 +901,7 @@ function undo() {
           !machangBridge.zones[h.id].dead
         ) {
           const z = machangBridge.zones[h.id];
-          machangBridge.hit(z.x, z.z, 1, 'smash');
+          machangBridge.hit(z.x, z.z, 1, 'smash', false);
           totalDamage += h.val || 350;
           realDamage += h.val || 350;
         } else if (
@@ -911,7 +911,7 @@ function undo() {
           !landmarkProps.items[h.id].dead
         ) {
           const it = landmarkProps.items[h.id];
-          landmarkProps.hit(it.x, it.z, 1, 'smash');
+          landmarkProps.hit(it.x, it.z, 1, 'smash', false);
           totalDamage += h.val || 120;
           realDamage += h.val || 120;
         }
@@ -1202,7 +1202,7 @@ function restoreSpecialMasks(data) {
       for (let i = 0; i < machangBridge.zones.length; i++) {
         if (data.bridgeMask & (1 << i) && !machangBridge.zones[i].dead) {
           const z = machangBridge.zones[i];
-          machangBridge.hit(z.x, z.z, 1, 'smash');
+          machangBridge.hit(z.x, z.z, 1, 'smash', false);
           totalDamage += z.val || 350;
           realDamage += z.val || 350;
         }
@@ -1212,7 +1212,7 @@ function restoreSpecialMasks(data) {
       for (let i = 0; i < landmarkProps.items.length; i++) {
         if (data.propMask & (1 << i) && !landmarkProps.items[i].dead) {
           const it = landmarkProps.items[i];
-          landmarkProps.hit(it.x, it.z, 1, 'smash');
+          landmarkProps.hit(it.x, it.z, 1, 'smash', false);
           totalDamage += it.val || 120;
           realDamage += it.val || 120;
         }

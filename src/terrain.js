@@ -985,13 +985,14 @@ function makeSea() {
       'float seaN1=seaNoise(seaP*0.011+vec2(seaT*0.14,seaT*0.09));',
       'vec2 seaRot=mat2(0.8,-0.6,0.6,0.8)*seaP;',
       'float seaN2=seaNoise(seaRot*0.024+vec2(-seaT*0.18,seaT*0.15)+seaN1*1.15);',
-      'float seaN3=seaNoise(seaP*0.052+vec2(seaT*0.24,-seaT*0.19)+seaN2*0.85);',
+      'vec2 chop=seaRot*vec2(.045,.14)+vec2(.14,-.24)*seaT+vec2(seaN1,seaN2)*1.3;',
+      'float seaN3=seaNoise(chop);',
       'vec2 seaW=seaP+vec2(seaN1-0.5,seaN2-0.5)*46.0;',
       'float seaSwell1=sin(dot(seaW,vec2(0.042,0.026))+seaT*0.48);',
       'float seaSwell2=sin(dot(seaW,vec2(-0.036,0.051))-seaT*0.37);',
       'float seaWave=(seaSwell1*0.18+seaSwell2*0.15+(seaN1-0.5)*0.68)*seaMed+(seaN2-0.5)*0.52*seaDetail+(seaN3-0.5)*0.24*seaDetail;',
-      'float seaNx=(cos(dot(seaW,vec2(0.042,0.026))+seaT*0.48)*0.042-cos(dot(seaW,vec2(-0.036,0.051))-seaT*0.37)*0.036)*seaMed*0.9+(seaN2-seaN1)*0.22*seaDetail;',
-      'float seaNz=(cos(dot(seaW,vec2(0.042,0.026))+seaT*0.48)*0.026+cos(dot(seaW,vec2(-0.036,0.051))-seaT*0.37)*0.051)*seaMed*0.9+(seaN3-seaN2)*0.22*seaDetail;',
+      'float seaNx=(seaN2-seaN1)*.125*seaMed+(seaN3-.5)*.14*seaDetail;',
+      'float seaNz=(seaN1-.5)*.11*seaMed+(seaN3-seaN2)*.19*seaDetail;',
       'vec3 seaNorm=normalize(vec3(-seaNx,1.0,-seaNz));',
       'vec3 seaView=normalize(cameraPosition-seaPos);',
       'float seaNdv=clamp(dot(seaNorm,seaView),0.0,1.0);',
@@ -1007,10 +1008,11 @@ function makeSea() {
       'vec3 seaHalf=normalize(seaSun+seaView);',
       'float seaNdh=max(dot(seaNorm,seaHalf),0.0);',
       'float seaSpec=(pow(max(seaNdh,0.0001),26.0)*0.22+pow(max(seaNdh,0.0001),108.0)*(0.42+0.36*seaDetail))*smoothstep(0.04,0.22,seaSun.y);',
-      // Break up the solar path using the same noise as the small waves.
-      'float glintLine=sin(dot(seaP,seaSun.xz)*1.22+seaN3*12.0+seaT*1.4);',
-      'float glintPeak=smoothstep(.52,.97,glintLine)*smoothstep(.26,.72,seaN2);',
-      'seaSpec*=mix(1.0,.68+glintPeak*2.25,seaDetail);',
+      // A periodic highlight aliases into white bands as the camera moves.
+      // Use short wind-stretched facets, filtering subpixel glints into the swell.
+      'float micro=1.-smoothstep(.18,.85,fwidth(chop.y));',
+      'float glintPeak=smoothstep(.59,.91,seaN3)*smoothstep(.3,.8,seaN2);',
+      'seaSpec*=mix(.74,.55+glintPeak*1.55,seaDetail*micro);',
       'vec3 seaEmissive=uSeaGlint*seaSpec*(0.45+0.55*seaMed)+uSeaHorizon*seaFres*0.14;',
       // Split the moving crest around an intact tower foundation. The two
       // lobes travel away from the impact and disperse into the sea noise.

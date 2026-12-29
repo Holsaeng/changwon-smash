@@ -82,7 +82,7 @@ function advanceFusions(dt) {
       for (const event of specialQueue) if (event.turn === turn || event.turn === wave.first) event.time = 0;
     }
     destroyTreesInRadius(x, z, r, 'fusion', 0, turn);
-    applySpecialHit(x, z, r, 'fusion', turn);
+    applySpecialHit(x, z, r, 'fusion', turn, id);
     fx.fusion(id, x, y, z, r);
     fx.onImpact?.('fusion', x, y, z, r);
     if (inTour()) tour.hit(wave);

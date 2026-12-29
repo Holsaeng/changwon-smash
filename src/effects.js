@@ -1108,6 +1108,7 @@
     clear() {
       this.audio.stop();
       this.clearStreet?.();
+      if (typeof clearLandmarkFx === 'function') clearLandmarkFx();
       this.pools.forEach((p) => p.clear());
       this.batches.forEach((b) => {
         b.mesh.visible = false;

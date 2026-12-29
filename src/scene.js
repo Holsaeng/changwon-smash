@@ -746,7 +746,11 @@ function updateCamera(dt) {
   impulse = Math.max(0, impulse - 3.8 * dt);
   fovBoost *= dt ? Math.exp(-dt * 9) : 0;
   const targetFov = 38 + (shake ? fovBoost : 0);
-  if (Math.abs(camera.fov - targetFov) > 0.015) {
+  // Keep the sea and shallow seabed (only 0.76 m apart) in distinct
+  // depth bins at overview distances, retaining close inspection at street level.
+  const near = clamp(Math.floor(cam.dist / 120), 1, 18);
+  if (Math.abs(camera.fov - targetFov) > 0.015 || camera.near !== near) {
+    camera.near = near;
     camera.fov = targetFov;
     camera.updateProjectionMatrix();
   }

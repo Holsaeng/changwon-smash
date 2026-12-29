@@ -235,6 +235,8 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
     const item = addItem(name, x, z, 16, val, modern ? 26 : 22, 26, false);
     const B = makeBasis(x, item.y, z, targetX, targetZ);
     const H = modern ? 44 : 38;
+    item.height = H;
+    item.basis = B;
     const baseW = modern ? 2.4 : 2.1,
       topW = modern ? 1.05 : 1.0;
     const steel = modern ? 0x3b4e66 : 0x5d6e7b;
@@ -362,6 +364,8 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
   function addScoreboard(name, x, z, targetX, targetZ, val) {
     const item = addItem(name, x, z, 24, val, 20, 26, false);
     const B = makeBasis(x, item.y, z, targetX, targetZ);
+    item.board = true;
+    item.basis = B;
     const frameDark = 0x1b2738,
       navy = 0x163d6f,
       steel = 0x354961,
@@ -380,10 +384,15 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
     pushSpan(solids, item.id, B.toWorld(10.5, 3.5, 0), B.toWorld(-10.5, 12.5, 0), 0.75, 0.75, steel);
 
     // Giant dark LED scoreboard cabinet & NC Dinos gold/navy fascia trim
-    pushBox(solids, item.id, B, 0, 23.0, 0.2, 36.2, 16.6, 3.0, frameDark);
-    pushBox(solids, item.id, B, 0, 31.7, 0.45, 37.0, 1.05, 3.5, gold);
-    pushBox(solids, item.id, B, 0, 14.3, 0.45, 37.0, 1.0, 3.5, gold);
-    pushBox(solids, item.id, B, 0, 33.6, 0.25, 22.0, 2.6, 2.5, navy);
+    // Two flush halves separate on impact. Keep the original instanced batch.
+    for (const side of [-1, 1]) {
+      const start = solids.length;
+      pushBox(solids, item.id, B, side * 9.05, 23.0, 0.2, 18.1, 16.6, 3.0, frameDark);
+      pushBox(solids, item.id, B, side * 9.25, 31.7, 0.45, 18.5, 1.05, 3.5, gold);
+      pushBox(solids, item.id, B, side * 9.25, 14.3, 0.45, 18.5, 1.0, 3.5, gold);
+      pushBox(solids, item.id, B, side * 5.5, 33.6, 0.25, 11, 2.6, 2.5, navy);
+      for (let i = start; i < solids.length; i++) solids[i].side = side;
+    }
     pushBox(glows, item.id, B, 0, 33.6, 1.62, 15.5, 1.05, 0.24, 0xffd252, 0, 'boardAccent', 0.3);
 
     // Main backlit cyan-navy LED screen canvas
@@ -444,7 +453,7 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
     pushCyl(item.id, x, y - 0.55, z, 20.5, 2.9, granite);
     pushCyl(item.id, x, y + 1.65, z, 18.8, 1.75, marble);
     // Aqua water pool disk
-    pushCyl(item.id, x, y + 1.55, z, 17.4, 1.45, 0x35c9e0);
+    pushCyl(item.id, x, y + 1.87, z, 17.4, 1.45, 0x35c9e0);
 
     // 16-segment glowing aqua water perimeter ring & marble coping pillars
     const segs = 16,
@@ -455,7 +464,7 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
       const sx = x + Math.cos(a) * ringR,
         sz = z + Math.sin(a) * ringR;
       const subB = makeBasis(sx, y, sz, x, z);
-      pushBox(glows, item.id, subB, 0, 2.34, 0, chord, 0.26, 1.9, 0x4ee8ff, 0, 'water', i * 0.39);
+      pushBox(glows, item.id, subB, 0, 2.66, 0, chord, 0.26, 1.9, 0x4ee8ff, 0, 'water', i * 0.39);
       if (i % 2 === 0) {
         const px = x + Math.cos(a) * 18.5,
           pz = z + Math.sin(a) * 18.5;
@@ -632,8 +641,7 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
   const _cBeaconOff = new T.Color(0x7a2b2b);
   let animClock = 0;
 
-  function syncItem(id) {
-    const dead = items[id].dead;
+  function syncItem(id, dead = items[id].dead) {
     const sL = iSolids[id];
     for (let k = 0; k < sL.length; k++) solidsMesh.setMatrixAt(sL[k], dead ? ZERO_MAT : solids[sL[k]].mat);
     const rL = iRounds[id];
@@ -648,21 +656,127 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
     if (typeof shadowDirty !== 'undefined') shadowDirty = true;
   }
 
-  function hit(x, z, r, tool) {
+  // Pick/score/save use item.dead immediately. Only the presentation matrices
+  // can outlive a hit; every frame starts from the immutable construction pose.
+  const transitions = new Map();
+  const hinge = new T.Matrix4(), leftPanel = new T.Matrix4(), rightPanel = new T.Matrix4();
+  const pivot = new V(), translated = new V();
+  const unit = (v) => Math.max(0, Math.min(1, v));
+  function pivotAround(out, axis, angle, x, y, z, drop = 0) {
+    pivot.set(x, y, z);
+    out.makeRotationAxis(axis, angle);
+    translated.copy(pivot).applyMatrix4(out);
+    out.setPosition(x - translated.x, y - translated.y - drop, z - translated.z);
+  }
+  function drawStadium(tx) {
+    const { item, restoring, reduced, tool, t } = tx;
+    const { id, x, y, z, board, basis } = item;
+    const u = t / tx.duration;
+    const split = unit((u - 0.2) / 0.8);
+    const fall = split * split;
+    const pinch = !reduced && tool === 'collapse' && u < 0.2;
+    if (!restoring && !reduced) {
+      pivotAround(hinge, tx.axis, (board ? 0.9 : 1.49) * fall, x, y + 2, z);
+      if (board) {
+        pivotAround(leftPanel, basis.forward, 0.86 * fall, x, y + 23, z, 30 * fall);
+        pivotAround(rightPanel, basis.forward, -0.59 * fall, x, y + 23, z, 27 * fall);
+      }
+      for (const i of iSolids[id]) {
+        const part = solids[i];
+        const pose = part.side ? (part.side < 0 ? leftPanel : rightPanel) : hinge;
+        _tmpMat.multiplyMatrices(pose, part.mat);
+        solidsMesh.setMatrixAt(i, _tmpMat);
+      }
+    }
+    for (const i of iGlows[id]) {
+      const g = glows[i];
+      const height = g.mat.elements[13] - y;
+      let level;
+      if (board) {
+        const edge = g.role === 'boardAccent';
+        level = restoring ? unit((u - (edge ? 0 : g.role === 'boardBg' ? 0.22 : 0.45)) * 4)
+          : unit(1 - u * (reduced ? 1 : 13));
+        // The backlight contracts to a narrow scan line before the cabinet splits.
+        if (!restoring && !reduced && g.role === 'boardBg') {
+          _tmpMat.copy(g.mat).scale(_tmpScale.set(pinch ? 1 - u * 4.8 : 1, Math.max(0.045, 1 - u * 10), 1));
+          glowsMesh.setMatrixAt(i, _tmpMat);
+          level = unit((0.21 - u) * 10);
+        }
+      } else {
+        const row = unit((height - item.height + 1) / 8);
+        level = restoring ? unit((u - 0.43 - row * 0.35) * 6)
+          : unit(1 - (u - row * (reduced ? 0.45 : 0.14)) * (reduced ? 2 : 12));
+        if (pinch && g.role === 'flood') {
+          const e = g.mat.elements;
+          const k = 1 - u * 4.8;
+          _tmpMat.copy(g.mat).setPosition(x + (e[12] - x) * k, e[13], z + (e[14] - z) * k);
+          glowsMesh.setMatrixAt(i, _tmpMat);
+        }
+        // Reuse the beacon as a travelling highlight along the lattice.
+        if (g.role === 'beacon' && !reduced && (restoring || tool === 'bolt' || tool === 'fracture')) {
+          const along = unit(u / (restoring ? 0.61 : 0.17));
+          if (along < 1) {
+            const h = (restoring || tool === 'fracture') ? along : 1 - along;
+            _tmpMat.makeScale(4.2, 1.5, 4.2).setPosition(x, y + 2 + h * (height - 2), z);
+            glowsMesh.setMatrixAt(i, _tmpMat);
+            glowsMesh.setColorAt(i, tool === 'fracture' ? _cGold : _cCyan);
+            continue;
+          }
+          glowsMesh.setMatrixAt(i, g.mat);
+          if (!restoring) level = 0;
+        }
+      }
+      if (!restoring && level <= 0) glowsMesh.setMatrixAt(i, ZERO_MAT);
+      else {
+        const tint = tool === 'collapse' || tool === 'bolt' ? _cCyan :
+          tool === 'meteor' || g.role === 'boardAccent' ? _cGold : _cWhite;
+        if (restoring) glowsMesh.getColorAt(i, _tmpCol);
+        else _tmpCol.copy(tint);
+        glowsMesh.setColorAt(i, _tmpCol.multiplyScalar(level));
+      }
+    }
+  }
+  function stopTransition(it) {
+    const tx = transitions.get(it);
+    if (!tx) return;
+    tx.cancel();
+    endLandmarkFx(it);
+  }
+  function transition(item, x, z, tool, restoring) {
+    if (typeof beginLandmarkFx !== 'function') return;
+    const reduced = !!fx?.reducedMotion;
+    const duration = reduced ? 0.4 : item.isFountain ? 1.25 : restoring ? 0.75 : 1.07;
+    const tx = { item, x, z, tool, t: 0, duration, reduced, restoring,
+      cancel() {
+        transitions.delete(item);
+        syncItem(item.id);
+        commitMatrices();
+      },
+    };
+    if (!beginLandmarkFx(item, item.x, item.z, tx)) return;
+    if (item.isFountain) {
+      Object.assign(tx, { solids, rounds, glows, iSolids, iRounds, iGlows, fountainJets,
+        glowIds: iGlows[item.id], roundIds: iRounds[item.id], solidsMesh, roundsMesh, glowsMesh, ZERO_MAT });
+    } else {
+      tx.axis = new V(item.z - z, 0, x - item.x);
+      if (tx.axis.lengthSq() < 0.01) tx.axis.copy(item.basis.right);
+      else tx.axis.normalize();
+    }
+    transitions.set(item, tx);
+    if (!restoring) syncItem(item.id, false);
+  }
+  function hit(x, z, r, tool, animate = true) {
     const destroyed = [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (it.dead) continue;
       if (Math.hypot(it.x - x, it.z - z) <= r + it.radius) {
+        stopTransition(it);
         it.dead = true;
         syncItem(i);
-        if (typeof fx !== 'undefined' && fx) {
-          if (it.isFountain) {
-            if (fx.splash) fx.splash(it.x, it.z, 36);
-            if (fx.spawnSteelCollapse) fx.spawnSteelCollapse(it.x, it.y + 8, it.z, 28, false);
-          } else if (fx.spawnSteelCollapse) {
-            fx.spawnSteelCollapse(it.x, it.y + 8, it.z, 34, false);
-          }
+        if (animate) {
+          transition(it, x, z, tool, false);
+          fx?.audio?.play(it.isFountain ? 'splash' : 'steel', it.x, it.y + 8, it.z);
         }
         destroyed.push(it);
       }
@@ -671,14 +785,16 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
     return destroyed;
   }
 
-  function restore(x, z, r) {
+  function restore(x, z, r, animate = true) {
     const restored = [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (!it.dead) continue;
       if (Math.hypot(it.x - x, it.z - z) <= r + it.radius) {
+        stopTransition(it);
         it.dead = false;
         syncItem(i);
+        if (animate) transition(it, x, z, 'restore', true);
         restored.push(it);
       }
     }
@@ -687,6 +803,7 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
   }
 
   function reset() {
+    for (const it of transitions.keys()) stopTransition(it);
     for (let i = 0; i < items.length; i++) items[i].dead = false;
     for (let i = 0; i < solids.length; i++) solidsMesh.setMatrixAt(i, solids[i].mat);
     for (let i = 0; i < rounds.length; i++) roundsMesh.setMatrixAt(i, rounds[i].mat);
@@ -807,6 +924,21 @@ window.createLandmarkProps = function createLandmarkProps(scene) {
       jetMoved = true;
     }
     if (jetMoved) glowsMesh.instanceMatrix.needsUpdate = true;
+    for (const [it, tx] of transitions) {
+      tx.t += dt || 0;
+      if (tx.t >= tx.duration) {
+        stopTransition(it);
+        continue;
+      }
+      if (it.isFountain) {
+        tx.elapsed = tx.t;
+        tx.animClock = animClock;
+        animateFountain(tx);
+        roundsMesh.instanceMatrix.needsUpdate = true;
+      } else drawStadium(tx);
+      solidsMesh.instanceMatrix.needsUpdate = true;
+      glowsMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   return {
