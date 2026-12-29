@@ -17,6 +17,7 @@ const scripts = [
   'city',
   'terrain',
   'buildings',
+  'impact-light',
   'scene',
   'targeting',
   'fusion',

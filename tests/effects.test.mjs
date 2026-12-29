@@ -27,6 +27,28 @@ function world(reduced = false, distance = 650) {
   return fx;
 }
 
+test('meteor over a bridge throws deck debris before the water ring, while open sea splashes immediately', () => {
+  const fx = world();
+  fx.ground = () => 0;
+  const sounds = [];
+  fx.audio.play = (name) => sounds.push(name);
+  for (const deck of [48, undefined]) {
+    fx.clear();
+    sounds.length = 0;
+    fx.cast('meteor', 0, deck ?? 0, 0, 85, undefined, deck);
+    for (let i = 0; i < 5; ++i) fx.update(0.1);
+    const ring = fx.casts.live.find((c) => c.tool === 'ripple');
+    assert.ok(ring);
+    assert.equal(ring.t < 0, deck != null);
+    assert.equal(sounds.includes('splash'), deck == null);
+    assert.ok(fx.puffs.live.length && fx.puffs.live.every((p) => p.y === (deck ?? 1.5)));
+    assert.ok(fx.stars.live.length && fx.stars.live.every((p) => p.y === (deck ?? 0.5)));
+    for (let i = 0; i < 5; ++i) fx.update(0.1);
+    assert.ok(ring.t >= 0);
+    checkGeometry(fx);
+  }
+});
+
 function checkGeometry(fx) {
   const s = fx.strips;
   assert.ok(s.n <= s.pos.count && s.n % 2 === 0);

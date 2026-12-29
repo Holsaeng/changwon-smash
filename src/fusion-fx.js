@@ -9,8 +9,15 @@ const fusionStyles = {
 CityFX.prototype.fusion = function (id, x, y, z, r) {
   if (!Object.hasOwn(fusionStyles, id) || ![x, y, z, r].every(Number.isFinite) || r <= 0) return;
   const style = fusionStyles[id];
+  // Only retire older light in this footprint. Keep all impact clocks intact.
+  for (const older of this.fusions.live) {
+    if ((older.x - x) ** 2 + (older.z - z) ** 2 < r * r) older.dimmed = true;
+  }
+  for (const p of this.puffs.live) {
+    if ((p.x - x) ** 2 + (p.z - z) ** 2 < r * r) p.opacity *= 0.36;
+  }
   const c = this.fusions.alloc();
-  Object.assign(c, { id, x, y, z, r, t: 0, seed: rand(0, TAU), style });
+  Object.assign(c, { id, x, y, z, r, t: 0, seed: rand(0, TAU), style, dimmed: false, trimGlow: false });
   // Freeze the direction of the crossfire at launch, even if the camera moves.
   const frame = this.camera.matrixWorld.elements;
   c.dx = frame[0];
@@ -27,13 +34,18 @@ CityFX.prototype.fusion = function (id, x, y, z, r) {
 function drawFusion(fx, c) {
   const u = c.t / 1.14;
   if (u >= 1) return false;
-  const low = fx.reducedMotion || fx.mobileLoad > 0.74 || fx.fusions.live.length > 2 || fx.casts.live.length > 7;
-  const opacity = 1 - smooth((u - 0.42) / 0.58);
+  const low = fx.reducedMotion || fx.limitDetails || fx.mobileLoad > 0.74 || fx.fusions.live.length > 2 || fx.casts.live.length > 7;
+  // Let the signature colour outlast the bright core, using the existing
+  // terrain rim. Latch cuts so a recovering frame rate cannot rekindle it.
+  c.trimGlow ||= fx.reducedMotion || c.dimmed || (fx.mobileLoad > 0 && fx.slowFrames >= 3);
+  const strength = c.dimmed ? 0.24 : fx.reducedMotion ? 0.68 : 1;
+  const opacity = strength * (1 - smooth((u - 0.37) / 0.49));
+  const glow = c.trimGlow ? opacity : 1 - smooth((u - 0.49) / 0.51);
   const front = c.style === fusionStyles.collapse ? (u - 0.19) * 2.65 : u * 2.15;
   const radius = c.r * (fx.reducedMotion ? 1 : 0.12 + 0.88 * easeOut(front));
   const width = Math.max(giantPixel(fx, c) * 4.5, c.r * 0.055);
-  terrainHalo(fx, c, radius, width, width * 0.55, c.style.base, c.style.rim, opacity);
-  c.style.draw(fx, c, u, opacity, low);
+  terrainHalo(fx, c, radius, width, width * 0.55, c.style.base, c.style.rim, glow);
+  if (opacity > 0.01) c.style.draw(fx, c, u, opacity, low);
   return true;
 }
 
@@ -150,7 +162,7 @@ function collision(fx, c, u, opacity, low) {
     const travel = smooth(u / 0.22);
     const w = c.r * (0.48 - 0.26 * travel);
     const h = c.r * (0.14 + 0.4 * travel);
-    const fade = 0.74 * (1 - smooth((u - 0.19) * 10));
+    const fade = 0.74 * opacity * (1 - smooth((u - 0.19) * 10));
     for (let side = -1; side <= 1; side += 2) {
       const d = c.r * side * (0.87 - 0.83 * travel);
       fx.puffMesh.add(c.x + d * c.dx, c.y + h * 0.28, c.z + d * c.dz, w, h, 1,

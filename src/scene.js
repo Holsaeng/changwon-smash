@@ -31,8 +31,8 @@ let machangBridge = null,
   landmarkProps = null,
   followMode = false,
   blossomTimer = 0;
-const flashLights = [],
-  sunOffset = { x: -1410, y: 2180, z: 910 };
+let impactLights;
+const sunOffset = { x: -1410, y: 2180, z: 910 };
 const WEATHER_PRESETS = {
   day: {
     sunHex: 0xffedcb,
@@ -287,7 +287,12 @@ function addCloudShade(material) {
    if(uCloudShade>0.0){
     vec3 cloudWorld=cameraPosition-vViewPosition*mat3(viewMatrix);
     float density=texture2D(uCloudMap,cloudWorld.xz/1280.0+uSkyWind).r;
-    reflectedLight.directDiffuse*=1.0-uCloudShade*smoothstep(.49,.71,density);
+    // Soften the penumbra and mute the sunlit colour under the cloud.
+    // Keep window lights, glints and other emissive details untouched.
+    float shade=uCloudShade*smoothstep(.44,.71,density);
+    vec3 lit=reflectedLight.directDiffuse;
+    float grey=dot(lit,vec3(.2126,.7152,.0722));
+    reflectedLight.directDiffuse=mix(lit,vec3(grey),shade*.45)*(1.-shade);
    }
   `,
         )
@@ -299,6 +304,10 @@ function addCloudShade(material) {
     vec3 atmosphere=fogColor;
     if(haze>0.){
      vec3 sight=-vViewPosition*mat3(viewMatrix);
+     // Mist pools in low ground and leaves ridges clearer at equal depth.
+     // Both ends of the fog ramp stay fixed, including the sea/sky seam.
+     float ridge=smoothstep(18.,205.,cameraPosition.y+sight.y);
+     haze+=haze*(1.-haze)*mix(.38,-.55,ridge);
      if(sight.y>0.)atmosphere=linearToOutputTexel(vec4(skyRadiance(normalize(sight)),1.)).rgb;
     }
     gl_FragColor.rgb=mix(gl_FragColor.rgb,atmosphere,haze);
@@ -398,28 +407,8 @@ function updateRain(dt) {
   }
   rainMesh.instanceMatrix.needsUpdate = true;
 }
-function flashLight(x, y, z, col, intensity, distance, duration = 0.36) {
-  if (!flashLights.length) return;
-  let slot = flashLights[0];
-  for (const s of flashLights) if (s.t >= s.dur || s.t / s.dur > slot.t / slot.dur) slot = s;
-  slot.light.color.setHex(col);
-  slot.light.position.set(x, y, z);
-  slot.light.distance = distance;
-  slot.peak = intensity;
-  slot.dur = duration;
-  slot.t = 0;
-  slot.light.intensity = intensity;
-}
-function updateFlashes(dt) {
-  for (const s of flashLights) {
-    if (s.t >= s.dur) {
-      s.light.intensity = 0;
-      continue;
-    }
-    s.t += dt;
-    const u = clamp(1 - s.t / s.dur, 0, 1);
-    s.light.intensity = s.peak * u * u;
-  }
+function updateFlashes(dt, gameTime) {
+  impactLights.update(gameTime, fx.slowFrames || 0, fx.reducedMotion);
   if (curWeather() === 'rain') {
     lightningTimer -= dt;
     if (lightningTimer <= 0) {
@@ -598,26 +587,27 @@ function initScene() {
   sun.shadow.radius = 2;
   ambient = new T.HemisphereLight(0xe0f1ff, 0xffeee2, 1.82);
   scene.add(ambient, sun, sun.target);
-  for (let i = 0; i < 2; i++) {
-    const l = new T.PointLight(0xffaa44, 0, 320, 1);
-    scene.add(l);
-    flashLights.push({ light: l, t: 1, dur: 1, peak: 0 });
-  }
+  impactLights = createImpactLights(T, scene, touchRenderer);
   makeSkyDome();
   makeRain();
   makeSea();
+  impactLights.attachSea(seaMat);
   addCloudShade(seaMat);
   machangBridge = createMachangBridge(scene);
   landmarkProps = typeof createLandmarkProps === 'function' ? createLandmarkProps(scene) : null;
   traffic = new MiniTraffic(scene);
   fx = new CityFX(scene, camera);
-  fx.clearStreet = clearStreet;
+  fx.clearStreet = () => {
+    clearStreet();
+    impactLights.clear();
+  };
   fx.ground = surface;
   fx.mobileLoad = touchRenderer ? 0.3 : 0;
   fx.setSound(sfx);
   let lastBoltKick = -Infinity;
   let lastKick = -Infinity;
   fx.onImpact = (t, x, y, z, r) => {
+    if (t === 'restore') impactLights.clear();
     if (timeAttack.settling && t !== 'fusion') return;
     startStreetWave(t, x, z, r);
     if (t === 'bolt' || t === 'bolt_end') {
@@ -629,14 +619,15 @@ function initScene() {
         if (first) vibrateImpact('bolt');
       }
       const strength = (first ? 4100 : 2600) * (fx.reducedMotion ? 0.36 : 1);
-      flashLight(x, y + 27, z, first ? 0xb9eaff : 0xc8a6ff, strength, 155, first ? 0.38 : 0.32);
+      impactLights.pulse(x, y + 27, z, first ? 0xb9eaff : 0xc8a6ff, strength, 155,
+        first ? 0.38 : 0.32, fx.reducedMotion, t);
       return;
     }
     // One impulse per impact, independent of building density. Rapid taps
     // still light every contact, with a short cooldown on motion and haptics.
     const kick = clock - lastKick > 0.16 || t === 'fusion' || t === 'singularity';
     const pulse = (col, height, intensity, duration, amount, stop, fov) => {
-      flashLight(
+      impactLights.pulse(
         x,
         y + height,
         z,
@@ -644,6 +635,8 @@ function initScene() {
         intensity * (fx.reducedMotion ? 0.36 : 1),
         Math.max(130, r * 2.6),
         duration,
+        fx.reducedMotion,
+        t,
       );
       if (!kick || !amount) return;
       lastKick = clock;
@@ -655,7 +648,7 @@ function initScene() {
         pulse(0xffcc51, 18, 2100, 0.23, r > 30 ? 0.55 : 0.4, 0.012, r > 30 ? 1.25 : 0.75);
         break;
       case 'meteor':
-        pulse(fx.isWater(x, z) ? 0x82ddff : 0xff842a, 32, 6400, 0.16, 0.91, 0.045, 3.1);
+        pulse(y <= 0.3 && fx.isWater(x, z) ? 0x82ddff : 0xff842a, 32, 6400, 0.37, 0.91, 0.045, 3.1);
         break;
       case 'quake':
         pulse(0xffa838, 21, 3600, 0.44, 0.78, 0.028, 1.75);
@@ -765,7 +758,10 @@ function updateCamera(dt) {
   camera.updateMatrixWorld();
   if (skyDome) skyDome.position.copy(camera.position);
   const haze = WEATHER_PRESETS[curWeather()].fog;
-  scene.fog.near = Math.max(310, cam.dist * 1.04) * haze;
+  // Delay the onset of fog when looking straight down, especially in rain.
+  // Keep fog.far pinned to the existing tile visibility budget.
+  const overhead = T.MathUtils.smoothstep(cam.pitch, 0.75, 1.4);
+  scene.fog.near = Math.max(310, cam.dist * (1.04 + 0.25 * overhead)) * haze;
   scene.fog.far = Math.max(950, cam.dist * 2.12) * haze;
   const span = Math.min(1570, Math.max(190, cam.dist * 0.88 * clamp(camera.aspect / 1.65, 0.85, 1.4)));
   if (
@@ -1154,7 +1150,7 @@ function tick(now) {
   if (landmarkProps && landmarkProps.update) landmarkProps.update(gameTime, clock);
   if (fx && fx.updateAmbient)
     fx.updateAmbient(cam.dist, surface(cam.x, cam.z) <= 2, night, trauma > 0.08 || impulse > 0.08);
-  updateFlashes(dt);
+  updateFlashes(dt, gameTime);
   updateRain(dt);
   skyUni.uTime.value = clock;
   skyUni.uSkyWind.value.set(-clock * 0.006, clock * 0.002);

@@ -203,8 +203,11 @@
         attribute float fade;
         varying vec4 ink;
         varying vec2 xy;
+        varying float smokeAge;
         void main() {
           xy=position.xy*2.;
+          // Billboard depth is unused. Only lit smoke carries 2 + normalized age.
+          smokeAge=instanceMatrix[2].z-2.;
           ink=vec4(instanceColor,fade);
           vec4 p=modelViewMatrix*instanceMatrix[3];
           #if ON_GROUND
@@ -217,15 +220,24 @@
       fragmentShader: `
         varying vec4 ink;
         varying vec2 xy;
+        varying float smokeAge;
         void main() {
           float d=dot(xy,xy);
+          vec3 tint=ink.rgb;
           #if ON_GROUND
             float a=1.-smoothstep(.08,1.,d);
           #else
             d+=.065*sin(11.*xy.x+5.*xy.y)*sin(8.*xy.y);
             float a=1.-smoothstep(.22,1.,d);
+            if(smokeAge>=0.){
+              float edge=smoothstep(.12,.72,d);
+              float lit=clamp(.52+.48*xy.y-.27*xy.x,0.,1.);
+              tint*=.61+.36*lit;
+              tint+=vec3(.48,.23,.08)*lit*edge*(1.-smokeAge);
+              a*=1.-smoothstep(.25,.88,smokeAge)*(1.-edge);
+            }
           #endif
-          gl_FragColor=vec4(ink.rgb,a*ink.a);
+          gl_FragColor=vec4(tint,a*ink.a);
           #include <colorspace_fragment>
         }`,
     });
@@ -995,6 +1007,8 @@
       this.fusions = new Pool(6);
       this.pieces = new Pool(2250);
       this.puffs = new Pool(520);
+      this.dustCoverage = new Float32Array(4096);
+      this.dustCells = new Int32Array(4096);
       this.stars = new Pool(660);
       this.scans = new Pool(96);
       this.decals = new Pool(192);
@@ -1175,7 +1189,10 @@
       for (const d of this.decals.live)
         if ((d.x - x) ** 2 + (d.z - z) ** 2 <= r * r) d.life = 0;
     }
-    splash(x, z, r) {
+    splash(x, z, r, deckY) {
+      // Keep the same pool and random sequence over water. On a bridge the
+      // first burst comes from concrete; the falling slab owns the splash.
+      const deck = deckY != null;
       const n = Math.min(44, Math.max(14, Math.round(r * 0.45)));
       const rad = Math.max(10, r);
       for (let i = 0; i < n; i++) {
@@ -1187,25 +1204,25 @@
         p.t = 0;
         p.life = rand(0.36, 0.82);
         p.x = x + Math.cos(a) * rad * 0.12;
-        p.y = 0.5;
+        p.y = deckY ?? 0.5;
         p.z = z + Math.sin(a) * rad * 0.12;
         p.vx = Math.cos(a) * v * 0.72;
         p.vy = rad * rand(0.85, 2.25);
         p.vz = Math.sin(a) * v * 0.72;
         p.g = rad * 3.2 + 40;
         p.size = Math.max(0.9, rad * rand(0.018, 0.045));
-        p.c = i % 2 === 0 ? white : aqua;
+        p.c = deck ? (i % 2 ? flame : amber) : i % 2 === 0 ? white : aqua;
         if (i % 2 === 0)
           this.dust(
             x + Math.cos(a) * rad * 0.18,
-            1.5,
+            deckY ?? 1.5,
             z + Math.sin(a) * rad * 0.18,
             Math.cos(a) * v * 0.45,
             rad * rand(0.32, 0.9),
             Math.sin(a) * v * 0.45,
             Math.max(5, rad * rand(0.18, 0.42)),
             rand(0.55, 1.05),
-            i % 4 === 0 ? white : aqua,
+            deck ? smoke : i % 4 === 0 ? white : aqua,
           );
       }
       const rip = this.casts.alloc();
@@ -1214,10 +1231,10 @@
       rip.y = 0.48;
       rip.z = z;
       rip.r = Math.max(18, rad * 1.15);
-      rip.t = 0;
+      rip.t = deck ? -0.49 : 0;
       rip.hit = true;
       rip.seed = rand(0, TAU);
-      this.audio.play('splash', x, 0, z);
+      if (!deck) this.audio.play('splash', x, 0, z);
     }
     spawnTreeDebris(x, y, z, col, ox, oz) {
       const away = Math.atan2(z - oz, x - ox);
@@ -1448,7 +1465,7 @@
         h: b.h > 0 ? b.h : 6,
       };
     }
-    cast(tool, x, y, z, r, targets = []) {
+    cast(tool, x, y, z, r, targets = [], deckY) {
       if (tool === 'kaiju' || tool === 'ufo') {
         const existing = this.casts.live.find((k) => k.tool === tool);
         if (existing) {
@@ -1503,6 +1520,7 @@
           ? this.camera.matrixWorld.elements
           : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
       c.tool = tool;
+      c.deckY = deckY;
       c.x = x;
       c.y = y;
       c.z = z;
@@ -1529,6 +1547,7 @@
         this.bless(x, y, z, r, 27);
         this.onImpact?.('restore', x, y, z, r);
         this.clearScorch(x, z, r);
+        this.clearDust(x, z, r);
       } else if (tool === 'vortex') {
         if (this.onImpact) this.onImpact('vortex', x, y, z, r);
       } else if (tool === 'quake') {
@@ -1546,6 +1565,7 @@
             rand(14, 28),
             rand(0.85, 1.55),
             i % 3 ? smoke : amber,
+            undefined, undefined, true,
           );
         }
         c.hit = true;
@@ -1593,7 +1613,15 @@
     debrisLimit() {
       return this.mobileLoad ? Math.round(1660 - 760 * this.mobileLoad) : this.pieces.max;
     }
-    dust(x, y, z, dx, dy, dz, size, life, c, bx, bz) {
+    clearDust(x, z, r) {
+      for (const p of this.puffs.live) {
+        if (((p.bx ?? p.x) - x) ** 2 + ((p.bz ?? p.z) - z) ** 2 <= r * r) p.life = 0;
+      }
+      for (const c of this.fusions.live) {
+        if ((c.x - x) ** 2 + (c.z - z) ** 2 <= r * r) c.t = 1.14;
+      }
+    }
+    dust(x, y, z, dx, dy, dz, size, life, c, bx, bz, groundDust = false) {
       const limit = this.limitDetails ? 140 : this.mobileLoad ? Math.round(420 - 180 * this.mobileLoad) : this.puffs.max;
       const p = this.puffs.alloc(limit);
       p.x = x;
@@ -1608,6 +1636,8 @@
       p.c = c;
       p.bx = bx;
       p.bz = bz;
+      p.groundDust = groundDust;
+      p.opacity = 1;
     }
     burst(x, y, z, r, big, tint) {
       const n = big ? 58 : 28,
@@ -1640,6 +1670,7 @@
             r * rand(0.23, 0.54),
             rand(0.57, 1.18),
             i % 6 === 0 ? cream : smoke,
+            undefined, undefined, i % 4 === 0,
           );
       }
     }
@@ -1871,6 +1902,7 @@
           i % 3 ? puffCol : cream,
           b.x,
           b.z,
+          quake || (!wind && !sing && i % 2 === 0),
         );
       }
       if (!big && !wind) {
@@ -2045,6 +2077,7 @@
               smoke,
               p.bx,
               p.bz,
+              true,
             );
           p.vy *= -0.31;
           p.vx *= 0.61;
@@ -2148,16 +2181,36 @@
         d = t * (1 - 0.44 * u);
       const s = p.size * (0.13 + 0.87 * easeOut(u));
       if (this.limitDetails && (u > 0.84 || s < 2)) return true;
+      const rising = !p.groundDust && (p.c === smoke || p.c === smokeNight);
       const col = p.c === smoke ? this.smokeColor : p.c;
+      const motion = this.reducedMotion ? 0.35 : 1;
+      const spread = d * (p.groundDust ? 1.58 : 1) * motion;
+      // Clouds sample UV + (-.006, .002) * clock across 1280 world units.
+      const drift = rising ? 2.56 * u * t * motion : 0;
+      const x = p.x + p.vx * spread + 3 * drift;
+      const z = p.z + p.vz * spread - drift;
+      const lift = p.groundDust ? Math.min(3, p.vy * t * 0.28) : p.vy * t + (rising ? s * u * 0.45 : 0);
+      let alpha = p.opacity * 0.52 * (1 - smooth(u)) * (0.55 + 0.45 * sat(u * 4));
+      if (rising || p.groundDust) {
+        // Budget overlapping puffs per 24 m cell. Check the key so distant
+        // impacts sharing a hash bucket cannot hide each other.
+        const key = (Math.floor(x / 24) << 16) | (Math.floor(z / 24) & 65535);
+        const slot = (key ^ (key >>> 10)) & 4095;
+        const used = this.dustCells[slot] === key ? this.dustCoverage[slot] : 0;
+        alpha = Math.min(alpha, 0.86 - used);
+        if (alpha < 0.01) return true;
+        this.dustCells[slot] = key;
+        this.dustCoverage[slot] = used + alpha;
+      }
       this.puffMesh.add(
-        p.x + p.vx * d,
-        p.y + p.vy * t,
-        p.z + p.vz * d,
+        x,
+        p.y + lift * motion,
+        z,
         s,
-        s * 0.86,
-        1,
+        s * (p.groundDust ? 0.38 : 0.86),
+        rising && !this.limitDetails && !this.reducedMotion ? 2 + u : 1,
         col,
-        0.52 * (1 - smooth(u)) * (0.55 + 0.45 * sat(u * 4)),
+        alpha,
       );
       return true;
     }
@@ -3198,6 +3251,7 @@
         return c.t < 0.72;
       }
       if (c.tool === 'ripple') {
+        if (c.t < 0) return true;
         const u = c.t / 1.15;
         if (u >= 1) return false;
         const a = (1 - smooth(u)) * 0.82;
@@ -3228,7 +3282,7 @@
           if (!c.hit) {
             c.hit = true;
             this.audio.play('impact', c.x, c.y, c.z);
-            if (impactState(this, c).water) this.splash(c.x, c.z, c.r * 1.15);
+            if (impactState(this, c).water) this.splash(c.x, c.z, c.r * 1.15, c.deckY);
             else {
               this.burst(c.x, c.y, c.z, c.r, true);
               this.addDecal(c.x, c.z, c.r * 0.88, 0);
@@ -3293,6 +3347,7 @@
       this.scans.sweep((p) => this.drawScan(p));
       this.collapses.sweep((p) => drawCollapse(this, p));
       this.pieces.sweep((p) => this.drawPiece(p));
+      if (this.puffs.live.length) this.dustCoverage.fill(0);
       this.puffs.sweep((p) => this.drawDust(p));
       this.stars.sweep((p) => this.drawStar(p));
       this.decals.sweep((p) => this.drawDecal(p));

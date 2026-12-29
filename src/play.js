@@ -707,7 +707,8 @@ function castAt(px, pz, repeated = false) {
     }
   }
   const chain = tool === 'bolt' ? victims.map(({ b }) => ({ x: b.x, y: b.y + b.h, z: b.z })) : undefined;
-  fx.cast(tool, x, y, z, r, chain);
+  const deckY = tool === 'meteor' ? hit.special?.zone?.y : undefined;
+  fx.cast(tool, x, deckY ?? y, z, r, chain, deckY);
   lastCast = clock;
   let changedTrees = 0;
   if (restore) {
@@ -857,6 +858,7 @@ function undo() {
   if (hadQueued || turn.tool !== 'smash') fx.clear();
   else {
     fx.clearScorch?.(turn.x, turn.z, turn.r ?? 24);
+    fx.clearDust?.(turn.x, turn.z, turn.r ?? 24);
     fx.clearStreet?.();
     for (const b of turn.changes) fx.clearCollapse?.(b.x, b.z, 0);
   }
@@ -964,6 +966,7 @@ function resetArea(radius = 600) {
   if (timeAttack.active || inTour()) return;
   cancelAreaFusions(cam.x, cam.z, radius);
   fx.clearScorch?.(cam.x, cam.z, radius);
+  fx.clearDust?.(cam.x, cam.z, radius);
   fx.clearCollapse?.(cam.x, cam.z, radius);
   fx.clearStreet?.();
   let targets = [];
