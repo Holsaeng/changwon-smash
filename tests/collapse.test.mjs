@@ -19,6 +19,18 @@ function city() {
   return fx;
 }
 
+test('mobile pressure retires small sparks but keeps bright streaks and repair crosses', () => {
+  const fx = city();
+  const p = { t: 0.1, life: 1, size: 2, vx: 1, vy: 1, vz: 0, x: 0, y: 0, z: 0, g: 1,
+    c: fx.flares.mesh.material.color };
+  fx.slowFrames = 3;
+  assert.equal(fx.drawStar(p), false);
+  assert.equal(fx.drawStar({ ...p, plus: true }), true);
+  assert.equal(fx.drawStar({ ...p, size: 4 }), true);
+  fx.mobileLoad = 0;
+  assert.equal(fx.drawStar(p), true);
+});
+
 function building(x, h = 12) {
   return { x, y: 5, z: 0, h, w: 12, d: 9, angle: 0, color: 0x998877, roof: 0x44ffaa };
 }

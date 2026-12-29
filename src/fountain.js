@@ -90,6 +90,10 @@ const animateFountain = (() => {
     for (const jet of fountainJets) {
       if (jet.itemId !== item.id) continue;
       const inner = jet.baseH > 5;
+      if (!inner && !restoring && tx.tier >= 2) {
+        glowsMesh.setMatrixAt(jet.idx, ZERO_MAT);
+        continue;
+      }
       const delay = (inner ? 0 : restoring ? 0.3 : 0.13) + 0.045 * (1 + Math.sin(jet.phase));
       const age = Math.max(0, t - delay);
       const fall = reduced || restoring ? 0 : Math.min(1, (age / (inner ? 0.58 : 0.38)) ** 2);

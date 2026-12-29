@@ -56,6 +56,18 @@ test('fountain crests and jets reuse existing slots; repairs restart the centre 
   assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
 });
 
+test('slow frames spare centre jets and allow a complete repair', () => {
+  const { props, hit, heights, restore, g } = plaza();
+  g.fx.slowFrames = 6;
+  hit('meteor');
+  props.update(0.1);
+  assert.ok(heights().slice(0, 8).every((h) => h === 0));
+  assert.ok(heights().slice(8).every((h) => h > 0));
+  restore();
+  for (let i = 0; i < 15; i++) props.update(0.1);
+  assert.ok(heights().every((h) => h > 0));
+});
+
 test('reduced motion fountain and cancellation do not leave detached jets', () => {
   const { props, hit, heights, g } = plaza(true);
   hit('bolt');

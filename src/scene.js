@@ -1109,6 +1109,7 @@ function updateMobileLoad(dt) {
   // slowly to avoid oscillation. This only changes the secondary FX budget.
   const pressure = mobileBurst ? Math.max(queue.length / 200, (dt - 0.018) / 0.02) : 0;
   fx.mobileLoad = clamp(Math.max(pressure, fx.mobileLoad - dt * 1.4), 0.3, 1);
+  if (fx.slowFrames >= 3 && typeof updateLandmarkBudget === 'function') updateLandmarkBudget();
 }
 
 function tick(now) {

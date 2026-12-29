@@ -2096,6 +2096,8 @@
         return false;
       }
       if (p.t < 0) return true;
+      // Trim only small sparks, preserving petals, repair crosses and RNG order.
+      if (this.mobileLoad && this.slowFrames >= 3 && !p.petal && !p.plus && p.size < 3) return false;
       const t = p.t,
         k = sat(t / p.life);
       if (p.petal) {

@@ -471,12 +471,12 @@ window.createMachangBridge = function createMachangBridge(scene) {
         tool === 'bolt' ? 1 : q.dead ? 0 : sat(1 - (t - phase * 0.46) * 5)));
     }
     lightsMesh.instanceColor.needsUpdate = true;
-    if (fall && (tool === 'fracture' || tool === 'quake') && t < 0.49) {
+    if (fall && (tool === 'fracture' || tool === 'quake') && t <= 0.49) {
       // Dust at the joints precedes the fall. Recycle these slots for spray.
       for (let i = 0; i < sprayCount; i++) {
         const slot = spraySlot + q.id * sprayCount + i;
         const u = (t - (i % 3) * 0.04) / 0.3;
-        if (u <= 0 || u >= 1) {
+        if ((tx.tier >= 1 && i % 4 >= 2) || u <= 0 || u >= 1) {
           lightsMesh.setMatrixAt(slot, ZERO_MAT);
           continue;
         }
@@ -498,7 +498,7 @@ window.createMachangBridge = function createMachangBridge(scene) {
         const f = (i >> 1) / (sprayCount / 2 - 1);
         const u = (t - 0.49 - f * 0.23) / 0.58;
         const slot = spraySlot + q.id * sprayCount + i;
-        if (u <= 0 || u >= 1) {
+        if ((tx.tier >= 2 && i % 4 >= 2) || u <= 0 || u >= 1) {
           lightsMesh.setMatrixAt(slot, ZERO_MAT);
           continue;
         }

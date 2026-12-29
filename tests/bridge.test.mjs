@@ -18,8 +18,36 @@ function setup(reducedMotion = false) {
   const bridge = g.window.createMachangBridge(new g.THREE.Scene());
   const [deck, lights, cables] = bridge.group.children.map((m) => m.instanceMatrix.array);
   const count = () => new Script('landmarkAnimations.size').runInContext(g);
-  return { bridge, deck, lights, cables, count, clear: g.clearLandmarkFx };
+  return { bridge, deck, lights, cables, count, clear: g.clearLandmarkFx, g };
 }
+
+test('mobile pressure trims joint dust, then paired spray, then distant falls without changing hits', () => {
+  for (const [frames, dust, spray, active] of [[0,24,24,2], [3,12,24,2], [6,12,12,2], [10,6,6,1]]) {
+    const { bridge, lights, count, g } = setup();
+    const visible = () => {
+      let n = 0;
+      for (let i = lights.length - 16 * 12 * bridge.zones.length; i < lights.length; i += 16)
+        if (lights[i] || lights[i + 5] || lights[i + 10]) n++;
+      return n;
+    };
+    bridge.hit(-560, 4100, 3000, 'fracture');
+    bridge.update(0.1);
+    g.fx.slowFrames = frames;
+    g.updateLandmarkBudget();
+    bridge.update(0.05);
+    assert.equal(count(), active);
+    assert.equal(visible(), dust);
+    g.fx.slowFrames = 0;
+    g.updateLandmarkBudget();
+    bridge.update(0.6);
+    assert.equal(visible(), spray);
+    assert.ok(bridge.zones.every((q) => q.dead));
+    bridge.reset();
+    assert.equal(visible(), 0);
+    bridge.hit(-560, 4100, 3000, 'fracture');
+    assert.equal(count(), 2);
+  }
+});
 
 test('bridge damage commits immediately while temporary deck, cables and water effects expire independently', () => {
   const { bridge, deck, lights, cables, count, clear } = setup();
