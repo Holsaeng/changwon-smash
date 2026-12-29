@@ -1074,7 +1074,7 @@
       const n = Math.random() < 0.55 ? 2 : 1;
       const span = Math.min(260, Math.max(85, dist * 0.42));
       for (let i = 0; i < n; i++) {
-        const p = this.stars.alloc();
+        const p = this.allocStar();
         const px = cx + rand(-span, span),
           pz = cz + rand(-span, span);
         const gy = this.height(px, pz, 0);
@@ -1199,7 +1199,7 @@
       for (let i = 0; i < n; i++) {
         const a = (TAU * i) / n + rand(-0.14, 0.14),
           v = rand(0.25, 1.05) * rad;
-        const p = this.stars.alloc();
+        const p = this.allocStar();
         p.plus = false;
         p.petal = false;
         p.t = 0;
@@ -1402,7 +1402,7 @@
       // Bright cyan/white snapping-cable electric sparks.
       const sparkN = Math.min(34, Math.max(22, Math.round(rad * 0.55)));
       for (let i = 0; i < sparkN; i++) {
-        const s = this.stars.alloc();
+        const s = this.allocStar();
         const a = (TAU * i) / sparkN + rand(-0.18, 0.18),
           spd = rand(24, Math.min(82, rad * 1.25 + 22));
         s.plus = false;
@@ -1583,14 +1583,29 @@
         if (this.onImpact) this.onImpact('laser', x, y, z, r);
       }
     }
+    allocStar(building) {
+      // Stars share slots with petals, splashes and fireworks.
+      const star = this.stars.alloc();
+      star.building = building;
+      return star;
+    }
+    clearBuildingDebris(x, z, radius) {
+      // Match the source, not the moving fragment. A shard can cross the
+      // repair boundary in either direction before the player presses undo.
+      this.clearCollapse(x, z, radius);
+      const r2 = radius * radius;
+      const outside = (p) => p.bx == null || (p.bx - x) ** 2 + (p.bz - z) ** 2 > r2;
+      this.pieces.sweep(outside);
+      this.puffs.sweep(outside);
+      this.stars.sweep((s) => !s.building || (s.building.x - x) ** 2 + (s.building.z - z) ** 2 > r2);
+      // Factory aftershocks are decorative and must not spawn fresh debris
+      // on repaired lots. Leave the player's other casts alone.
+      this.casts.sweep((c) => c.tool !== 'chain' || (c.x - x) ** 2 + (c.z - z) ** 2 > r2);
+    }
     restoreBuilding(b) {
       const building = b;
       b = this.dimensions(b);
-      this.clearCollapse(b.x, b.z, 0);
-      for (const pool of [this.pieces, this.puffs]) {
-        const a = pool.live;
-        for (let i = 0; i < a.length; i++) if (a[i].bx === b.x && a[i].bz === b.z) a[i].life = 0;
-      }
+      this.clearBuildingDebris(b.x, b.z, 0);
       const p = this.scans.alloc();
       p.building = building;
       p.simple = !!this.reducedMotion;
@@ -1604,9 +1619,8 @@
       for (let i = 0; i < n; i++) {
         const a = rand(0, TAU),
           d = rand(0.1, 1) * r,
-          p = this.stars.alloc();
+          p = this.allocStar(building);
         p.plus = true;
-        p.building = building;
         p.petal = false;
         p.t = -rand(0, 0.25);
         p.life = rand(0.39, 0.89);
@@ -1653,7 +1667,7 @@
       const n = big ? 58 : 28,
         main = tint || (big ? flame : gold);
       for (let i = 0; i < n; i++) {
-        const p = this.stars.alloc(),
+        const p = this.allocStar(),
           a = (TAU * i) / n + rand(-0.1, 0.1),
           v = rand(0.57, 1.86) * r;
         p.plus = false;
@@ -1925,7 +1939,7 @@
         const sparks = dense ? 2 : crowded ? 5 : 9;
         for (let i = 0; i < sparks; i++) {
           const a = (TAU * i) / sparks + rand(-0.08, 0.08),
-            p = this.stars.alloc();
+            p = this.allocStar(b);
           p.x = b.x + Math.cos(a) * scaleB * 0.21;
           p.z = b.z + Math.sin(a) * scaleB * 0.21;
           p.y = b.y + h * 0.93;
@@ -2554,7 +2568,7 @@
       const burst = !index || last;
       const n = this.reducedMotion ? 3 : last ? 32 : !index ? 24 : 5;
       for (let j = 0; j < n; j++) {
-        const s = this.stars.alloc(),
+        const s = this.allocStar(),
           theta = (j * TAU) / n,
           speed = burst ? rand(55, 118) : rand(23, 72);
         s.t = 0;
@@ -3164,7 +3178,7 @@
           for (let i = 0; i < 7; i++) {
             const a = rand(0, TAU),
               d = rand(2, beamR * 0.85);
-            const st = this.stars.alloc();
+            const st = this.allocStar();
             st.plus = false;
             st.petal = false;
             st.t = 0;
@@ -3256,7 +3270,7 @@
         this.audio.play('firework', c.x, c.y, c.z);
         const n = 40;
         for (let i = 0; i < n; i++) {
-          const st = this.stars.alloc();
+          const st = this.allocStar();
           // Fibonacci sphere burst for crisp 3D peony firework shape
           const fy = 1 - (i / (n - 1)) * 2,
             rad = Math.sqrt(Math.max(0, 1 - fy * fy));
@@ -3410,6 +3424,7 @@
       this.fusions.sweep((c) => drawFusion(this, c));
       this.casts.sweep((c) => this.drawCast(c));
       this.scans.sweep((p) => this.drawScan(p));
+      trimCollapses(this);
       this.collapses.sweep((p) => drawCollapse(this, p));
       this.pieces.sweep((p) => this.drawPiece(p));
       if (this.puffs.live.length) this.dustCoverage.fill(0);

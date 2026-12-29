@@ -1,12 +1,35 @@
 // Transient building silhouettes. Keep the original debris simulation and all
 // gameplay randomness independent of the camera, the detail cap and motion settings.
+function collapseLimit(fx) {
+  return fx.mobileLoad > 0 ? (fx.limitDetails ? 3 : 6) : fx.collapses.max;
+}
+
+function collapseDistance(eye, b) {
+  return (eye.x - b.x) ** 2 + (eye.y - b.y - b.h / 2) ** 2 + (eye.z - b.z) ** 2;
+}
+
+function trimCollapses(fx) {
+  const pool = fx.collapses;
+  const limit = collapseLimit(fx);
+  if (pool.live.length <= limit) return;
+  // The camera can move between the hit and the first slow frame. Retire
+  // the farthest silhouettes permanently, without changing building state.
+  for (const p of pool.live) p.dist2 = collapseDistance(fx.camera.position, p);
+  while (pool.live.length > limit) {
+    let far = pool.live[0];
+    for (const p of pool.live) if (p.dist2 >= far.dist2) far = p;
+    pool.sweep((p) => p !== far);
+  }
+}
+
 function startCollapse(fx, b, x, z, wall, roof, tool) {
   const eye = fx.camera.position;
-  const dist2 = (eye.x - b.x) ** 2 + (eye.y - b.y - b.h / 2) ** 2 + (eye.z - b.z) ** 2;
+  const dist2 = collapseDistance(eye, b);
   const mobile = fx.mobileLoad > 0;
   if (dist2 > (mobile ? 1150 : 1500) ** 2 || Math.min(b.w, b.d) < 3) return;
   const pool = fx.collapses;
-  const limit = fx.limitDetails ? 3 : mobile ? 6 : pool.max;
+  const limit = collapseLimit(fx);
+  trimCollapses(fx);
   let p;
   if (pool.live.length < limit) p = pool.alloc();
   else {

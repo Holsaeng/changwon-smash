@@ -65,6 +65,57 @@ test('mobile keeps six nearest silhouettes, reuses three solid pieces and dims f
   assert.equal(fx.collapses.live.length, 0);
 });
 
+test('pressure during a fall keeps the nearest three at the current camera without replay on recovery', () => {
+  const fx = city();
+  const hit = (x) => fx.breakBuilding(building(x), 'smash', x - 5, 0);
+  const visible = () => Array.from(fx.collapses.live, (p) => p.x).sort((a, b) => a - b);
+  for (const x of [20, 40, 60, 80, 100, 120]) hit(x);
+  removeDebris(fx);
+  fx.update(0.03);
+  assert.equal(fx.panels.mesh.count, 12);
+  fx.camera.position.x = 120;
+  fx.limitDetails = true;
+  fx.update(0.05);
+  assert.deepEqual(visible(), [80, 100, 120]);
+  assert.equal(fx.panels.mesh.count, 6);
+  assert.ok(fx.collapses.live.every((p) => p.t === 0.08));
+  hit(110);
+  assert.deepEqual(visible(), [100, 110, 120]);
+  fx.limitDetails = false;
+  fx.update(0.03);
+  assert.deepEqual(visible(), [100, 110, 120]);
+  hit(90);
+  assert.deepEqual(visible(), [90, 100, 110, 120]);
+});
+
+test('repair cleanup follows the source of moving debris and preserves adjacent damage and independent casts', () => {
+  for (const radius of [0, 30]) {
+    const fx = city();
+    const a = { ...building(20), industrial: true }, b = building(100);
+    fx.cast('meteor', 20, 5, 0, 60);
+    for (const target of [a, b]) fx.breakBuilding(target, 'smash', 0, 0);
+    const pieces = fx.pieces.live;
+    assert.ok(pieces.some((p) => p.bx === a.x));
+    const nearby = pieces.filter((p) => p.bx === b.x);
+    assert.ok(nearby.length);
+    for (const p of pieces) p.x = p.bx === a.x ? b.x : a.x;
+    assert.ok(fx.casts.live.some((c) => c.tool === 'chain'));
+    fx.clearBuildingDebris(radius ? 0 : a.x, 0, radius);
+    assert.equal(pieces.length, nearby.length);
+    assert.ok(pieces.every((p) => p.bx === b.x));
+    assert.ok(fx.puffs.live.every((p) => p.bx !== a.x));
+    assert.ok(fx.stars.live.every((p) => p.building !== a));
+    assert.deepEqual(Array.from(fx.casts.live, (c) => c.tool), ['meteor']);
+    assert.deepEqual(Array.from(fx.collapses.live, (p) => p.x), [b.x]);
+    fx.breakBuilding(a, 'smash', 0, 0);
+    assert.ok(pieces.some((p) => p.bx === a.x));
+    fx.restoreBuilding(a);
+    fx.update(0.03);
+    assert.ok(pieces.every((p) => p.bx === b.x));
+    assert.equal(fx.scans.live.length, 1);
+  }
+});
+
 test('low roof lifts before dropping; high rise settles, reduced motion stays vertical, distant hits skip detail', () => {
   const fx = city();
   fx.breakBuilding(building(2000), 'meteor', 0, 0);

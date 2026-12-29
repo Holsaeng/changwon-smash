@@ -860,7 +860,7 @@ function undo() {
     fx.clearScorch?.(turn.x, turn.z, turn.r ?? 24);
     fx.clearDust?.(turn.x, turn.z, turn.r ?? 24);
     fx.clearStreet?.();
-    for (const b of turn.changes) fx.clearCollapse?.(b.x, b.z, 0);
+    for (const b of turn.changes) fx.clearBuildingDebris?.(b.x, b.z, 0);
   }
   if (turn.treeChanges?.length) undoTrees(turn);
   for (let b of turn.changes) {
@@ -967,7 +967,7 @@ function resetArea(radius = 600) {
   cancelAreaFusions(cam.x, cam.z, radius);
   fx.clearScorch?.(cam.x, cam.z, radius);
   fx.clearDust?.(cam.x, cam.z, radius);
-  fx.clearCollapse?.(cam.x, cam.z, radius);
+  fx.clearBuildingDebris?.(cam.x, cam.z, radius);
   fx.clearStreet?.();
   let targets = [];
   for (let b of broken) if (Math.hypot(b.x - cam.x, b.z - cam.z) <= radius) targets.push(b);
