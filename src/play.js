@@ -707,8 +707,8 @@ function castAt(px, pz, repeated = false) {
     }
   }
   const chain = tool === 'bolt' ? victims.map(({ b }) => ({ x: b.x, y: b.y + b.h, z: b.z })) : undefined;
-  const deckY = tool === 'meteor' ? hit.special?.zone?.y : undefined;
-  fx.cast(tool, x, deckY ?? y, z, r, chain, deckY);
+  const deckZone = tool === 'meteor' ? hit.special?.zone : undefined;
+  fx.cast(tool, x, deckZone?.y ?? y, z, r, chain, deckZone);
   lastCast = clock;
   let changedTrees = 0;
   if (restore) {

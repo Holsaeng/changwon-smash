@@ -1189,10 +1189,11 @@
       for (const d of this.decals.live)
         if ((d.x - x) ** 2 + (d.z - z) ** 2 <= r * r) d.life = 0;
     }
-    splash(x, z, r, deckY) {
+    splash(x, z, r, deckZone) {
       // Keep the same pool and random sequence over water. On a bridge the
       // first burst comes from concrete; the falling slab owns the splash.
-      const deck = deckY != null;
+      const deckY = deckZone?.y;
+      const deck = deckZone != null;
       const n = Math.min(44, Math.max(14, Math.round(r * 0.45)));
       const rad = Math.max(10, r);
       for (let i = 0; i < n; i++) {
@@ -1227,6 +1228,10 @@
       }
       const rip = this.casts.alloc();
       rip.tool = 'ripple';
+      // A pooled ripple belongs to one fall, even if repair and another hit
+      // happen between frames. Open-water splashes always clear this link.
+      rip.deckZone = deckZone;
+      rip.fallId = deckZone?.fallId;
       rip.x = x;
       rip.y = 0.48;
       rip.z = z;
@@ -1465,7 +1470,7 @@
         h: b.h > 0 ? b.h : 6,
       };
     }
-    cast(tool, x, y, z, r, targets = [], deckY) {
+    cast(tool, x, y, z, r, targets = [], deckZone) {
       if (tool === 'kaiju' || tool === 'ufo') {
         const existing = this.casts.live.find((k) => k.tool === tool);
         if (existing) {
@@ -1520,7 +1525,7 @@
           ? this.camera.matrixWorld.elements
           : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
       c.tool = tool;
-      c.deckY = deckY;
+      c.deckZone = deckZone;
       c.x = x;
       c.y = y;
       c.z = z;
@@ -3251,6 +3256,7 @@
         return c.t < 0.72;
       }
       if (c.tool === 'ripple') {
+        if (c.deckZone && (!c.deckZone.dead || c.deckZone.fallId !== c.fallId)) return false;
         if (c.t < 0) return true;
         const u = c.t / 1.15;
         if (u >= 1) return false;
@@ -3282,7 +3288,7 @@
           if (!c.hit) {
             c.hit = true;
             this.audio.play('impact', c.x, c.y, c.z);
-            if (impactState(this, c).water) this.splash(c.x, c.z, c.r * 1.15, c.deckY);
+            if (impactState(this, c).water) this.splash(c.x, c.z, c.r * 1.15, c.deckZone);
             else {
               this.burst(c.x, c.y, c.z, c.r, true);
               this.addDecal(c.x, c.z, c.r * 0.88, 0);

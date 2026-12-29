@@ -35,7 +35,8 @@ test('meteor over a bridge throws deck debris before the water ring, while open 
   for (const deck of [48, undefined]) {
     fx.clear();
     sounds.length = 0;
-    fx.cast('meteor', 0, deck ?? 0, 0, 85, undefined, deck);
+    const zone = deck == null ? undefined : { y: deck, dead: true, fallId: 1 };
+    fx.cast('meteor', 0, deck ?? 0, 0, 85, undefined, zone);
     for (let i = 0; i < 5; ++i) fx.update(0.1);
     const ring = fx.casts.live.find((c) => c.tool === 'ripple');
     assert.ok(ring);
@@ -47,6 +48,30 @@ test('meteor over a bridge throws deck debris before the water ring, while open 
     assert.ok(ring.t >= 0);
     checkGeometry(fx);
   }
+});
+
+test('repair cancels only the affected fall, including re-damage before the next frame', () => {
+  const fx = world();
+  const g = createContext({ window: {} });
+  three.runInContext(g);
+  new Script(read('src/bridge.js')).runInContext(g);
+  const bridge = g.window.createMachangBridge(new g.THREE.Scene());
+  const [a, b] = bridge.zones.slice(4, 6);
+  const rings = () => Array.from(fx.casts.live, (c) => c.deckZone?.id);
+  bridge.hit(a.x, a.z, 1500, 'meteor', false);
+  for (const zone of [a, b, undefined]) fx.splash(a.x, a.z, 35, zone);
+  bridge.restore(a.x, a.z, 1, false);
+  bridge.hit(a.x, a.z, 1, 'meteor', false);
+  fx.splash(a.x, a.z, 35, a);
+  fx.update(0.05);
+  assert.deepEqual(rings(), [b.id, undefined, a.id]);
+  bridge.restore(a.x, a.z, 1, false);
+  for (let i = 0; i < 5; ++i) fx.update(0.1);
+  assert.deepEqual(rings(), [b.id, undefined]);
+  assert.ok(fx.casts.live.every((c) => c.t > 0));
+  bridge.reset();
+  fx.update(0.05);
+  assert.deepEqual(rings(), [undefined]);
 });
 
 function checkGeometry(fx) {

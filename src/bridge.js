@@ -84,7 +84,7 @@ window.createMachangBridge = function createMachangBridge(scene) {
     const mid = (d0 + d1) * 0.5;
     const p = at(mid);
     const radius = isPylon ? 54 : Math.max(48, (d1 - d0) * 0.5);
-    zones.push({ id, name, x: p.x, y: p.y, z: p.z, d0, d1, radius, isPylon, val, dead: false });
+    zones.push({ id, name, x: p.x, y: p.y, z: p.z, d0, d1, radius, isPylon, val, dead: false, fallId: 0 });
     const pts = [];
     for (let s = 0; s <= 4; s++) {
       const q = at(d0 + (d1 - d0) * (s / 4));
@@ -528,6 +528,7 @@ window.createMachangBridge = function createMachangBridge(scene) {
       if (distCenter <= r + zObj.radius * 0.7 || distToZoneDeck(i, x, z) <= r + 15) {
         stop(zObj);
         zObj.dead = true;
+        zObj.fallId++;
         syncZone(i);
         if (animated) {
           animate(zObj, tool, x, z);

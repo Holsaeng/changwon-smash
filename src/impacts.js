@@ -168,7 +168,7 @@ function drawMeteorAccent(fx, c) {
       dz = Math.sin(a) * range;
     const rise = c.r * (0.24 + 0.16 * Math.sin(i * 1.95));
     const width = c.r * 0.027 * fade;
-    const spray = state.water && c.deckY == null;
+    const spray = state.water && !c.deckZone;
     const col = spray ? aqua : i % 2 ? amber : flame;
     const core = spray ? white : lemon;
     for (let j = 0; j <= 5; j++) {
