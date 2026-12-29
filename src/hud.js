@@ -868,7 +868,7 @@ function drawMiniBase(g, x, z, r) {
     t.rs.forEach((e) => rs.add(e));
     t.as.forEach((e) => as.add(e));
   });
-  for (let [k, n, p] of as) {
+  for (const [k, , p] of as) {
     if (areaFill[k]) {
       trace(g, p, true);
       g.fillStyle = areaFill[k];
@@ -1162,6 +1162,7 @@ function openMap() {
   searchList();
 }
 function goTo(p) {
+  if (typeof campusCameraMode === 'function' && campusCameraMode() !== 'orbit') setCampusCamera('orbit');
   $('#map').close();
   if (typeof setFollowMode === 'function' && typeof followMode !== 'undefined' && followMode) {
     setFollowMode(false);

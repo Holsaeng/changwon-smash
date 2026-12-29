@@ -113,6 +113,7 @@ function retryChallenge() {
   else startTimeAttack(timeAttack.stopIdx);
 }
 function enterChallengeCity(daily) {
+  if (typeof campusCameraMode === 'function' && campusCameraMode() !== 'orbit') setCampusCamera('orbit');
   // Replays reuse the original free-play snapshot, avoiding two full map swaps.
   challengeSnapshot ??= {
     bits: encodeBrokenBits(),
@@ -237,6 +238,7 @@ function syncRoundControls() {
   updateUndoBtn();
 }
 function startTimeAttack(stopIdx = -1, daily = null) {
+  if (typeof campusCameraMode === 'function' && campusCameraMode() !== 'orbit') setCampusCamera('orbit');
   if (timeAttack.active || inTour()) return;
   $('#modes').close();
   $('#taResult').close();

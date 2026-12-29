@@ -1,8 +1,5 @@
-const pointers = new Map(),
-  keys = new Set(),
-  historyTurns = [],
+const historyTurns = [],
   broken = new Set();
-const SAVE_KEY = 'changwon_smash_v2';
 let queue = [],
   specialQueue = [],
   combo = 0,
@@ -10,25 +7,18 @@ let queue = [],
   lastCast = -100,
   tipTimer,
   calloutTimer,
-  saveTimer,
-  actionHeld = false,
   slow = false,
-  rotating = false,
   showSim = true,
   power = 1;
 let bgm = false,
   haptics = true,
-  bgmStarted = false,
   lastRankLv = 1,
   bridgeAllCelebrated = false,
-  pendingSavedBits = null,
-  pendingSavedRanges = null,
   bossToastAt = -100;
 let realBrokenCount = 0,
   totalDamage = 0,
   realDamage = 0,
   missionPillHidden = false;
-let pendingSavedStart = 0;
 const stats = {
   maxCombo: 0,
   totalDamageBest: 0,
@@ -455,28 +445,37 @@ function pushTurn(turn) {
   if (historyTurns.length > 60) historyTurns.shift();
   updateUndoBtn();
 }
+// Bridge sections and city props share the same turn history and damage ledger.
+function specialGroup(kind) {
+  if (kind === 'bridge') return typeof machangBridge === 'undefined' ? null : machangBridge;
+  if (kind === 'prop') return typeof landmarkProps === 'undefined' ? null : landmarkProps;
+  return null;
+}
+
+function specialItems(kind) {
+  const group = specialGroup(kind);
+  return kind === 'bridge' ? group?.zones : group?.items;
+}
+
+function recordSpecialChanges(turn, bridgeHits, propHits) {
+  const changes = [];
+  for (const kind of ['bridge', 'prop']) {
+    const items = kind === 'bridge' ? bridgeHits : propHits;
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      changes.push(item);
+      if (turn) turn.specialHits.push({ kind, id: item.id, val: item.val });
+    }
+  }
+  return changes;
+}
+
 function applySpecialHit(x, z, r, usedTool, turn = null, visual = usedTool) {
-  const hits = [];
-  if (typeof machangBridge !== 'undefined' && machangBridge?.hit) {
-    const bh = machangBridge.hit(x, z, Math.max(r, 36), visual);
-    if (Array.isArray(bh) && bh.length) {
-      for (const item of bh) {
-        hits.push(item);
-        if (turn)
-          turn.specialHits.push({ kind: 'bridge', id: item.id, x: item.x, z: item.z, val: item.val || 350 });
-      }
-    }
-  }
-  if (typeof landmarkProps !== 'undefined' && landmarkProps?.hit) {
-    const lh = landmarkProps.hit(x, z, Math.max(r, 28), visual);
-    if (Array.isArray(lh) && lh.length) {
-      for (const item of lh) {
-        hits.push(item);
-        if (turn)
-          turn.specialHits.push({ kind: 'prop', id: item.id, x: item.x, z: item.z, val: item.val || 120 });
-      }
-    }
-  }
+  const hits = recordSpecialChanges(
+    turn,
+    specialGroup('bridge')?.hit?.(x, z, Math.max(r, 36), visual),
+    specialGroup('prop')?.hit?.(x, z, Math.max(r, 28), visual),
+  );
   if (!hits.length) return 0;
   if (turn) pushTurn(turn);
   let best = null,
@@ -524,27 +523,11 @@ function applySpecialHit(x, z, r, usedTool, turn = null, visual = usedTool) {
   return hits.length;
 }
 function applySpecialRestore(x, z, rBridge, rLandmark, silent = false, turn = null) {
-  const items = [];
-  if (typeof machangBridge !== 'undefined' && machangBridge?.restore) {
-    const br = machangBridge.restore(x, z, rBridge, !silent);
-    if (Array.isArray(br) && br.length) {
-      for (const item of br) {
-        items.push(item);
-        if (turn)
-          turn.specialHits.push({ kind: 'bridge', id: item.id, x: item.x, z: item.z, val: item.val || 350 });
-      }
-    }
-  }
-  if (typeof landmarkProps !== 'undefined' && landmarkProps?.restore) {
-    const lr = landmarkProps.restore(x, z, rLandmark, !silent);
-    if (Array.isArray(lr) && lr.length) {
-      for (const item of lr) {
-        items.push(item);
-        if (turn)
-          turn.specialHits.push({ kind: 'prop', id: item.id, x: item.x, z: item.z, val: item.val || 120 });
-      }
-    }
-  }
+  const items = recordSpecialChanges(
+    turn,
+    specialGroup('bridge')?.restore?.(x, z, rBridge, !silent),
+    specialGroup('prop')?.restore?.(x, z, rLandmark, !silent),
+  );
   if (!items.length) return 0;
   if (turn) pushTurn(turn);
   if (currentBridgeBroken() < 10) bridgeAllCelebrated = false;
@@ -838,6 +821,30 @@ function processActions(dt) {
     saveState();
   }
 }
+// Undo and save loading replay only physical state and totals, never combo rewards.
+function setSpecialDamage(kind, id, dead, value) {
+  const item = specialItems(kind)?.[id];
+  if (!item || !!item.dead === dead) return;
+  const group = specialGroup(kind);
+  if (dead) group.hit(item.x, item.z, 1, 'smash', false);
+  else group.restore(item.x, item.z, 1, false);
+  const amount = value || (kind === 'bridge' ? 350 : 120);
+  const delta = dead ? amount : -amount;
+  totalDamage = Math.max(0, totalDamage + delta);
+  realDamage = Math.max(0, realDamage + delta);
+}
+
+function replaySpecialDamage(apply) {
+  const previous = sfx;
+  fx?.setSound?.(false);
+  try {
+    apply();
+    fx?.clear?.();
+  } finally {
+    fx?.setSound?.(previous);
+  }
+}
+
 function undo() {
   if (timeAttack.active || inTour()) return;
   const turn = historyTurns.pop();
@@ -868,58 +875,14 @@ function undo() {
     if (turn.restore) trackBreak(b, { fromSave: true });
     else trackRestore(b);
   }
-  if (turn.specialHits && turn.specialHits.length) {
-    if (!turn.restore) {
-      for (const h of turn.specialHits) {
-        if (
-          h.kind === 'bridge' &&
-          typeof machangBridge !== 'undefined' &&
-          machangBridge?.zones?.[h.id]?.dead
-        ) {
-          const z = machangBridge.zones[h.id];
-          machangBridge.restore(z.x, z.z, 1, false);
-          totalDamage = Math.max(0, totalDamage - (h.val || 350));
-          realDamage = Math.max(0, realDamage - (h.val || 350));
-        } else if (
-          h.kind === 'prop' &&
-          typeof landmarkProps !== 'undefined' &&
-          landmarkProps?.items?.[h.id]?.dead
-        ) {
-          const it = landmarkProps.items[h.id];
-          landmarkProps.restore(it.x, it.z, 1, false);
-          totalDamage = Math.max(0, totalDamage - (h.val || 120));
-          realDamage = Math.max(0, realDamage - (h.val || 120));
-        }
-      }
+  if (turn.specialHits?.length) {
+    const revert = () => {
+      for (const hit of turn.specialHits) setSpecialDamage(hit.kind, hit.id, !!turn.restore, hit.val);
+    };
+    if (turn.restore) replaySpecialDamage(revert);
+    else {
+      revert();
       if (currentBridgeBroken() < 10) bridgeAllCelebrated = false;
-    } else {
-      const prevSfx = sfx;
-      if (fx?.setSound) fx.setSound(false);
-      for (const h of turn.specialHits) {
-        if (
-          h.kind === 'bridge' &&
-          typeof machangBridge !== 'undefined' &&
-          machangBridge?.zones?.[h.id] &&
-          !machangBridge.zones[h.id].dead
-        ) {
-          const z = machangBridge.zones[h.id];
-          machangBridge.hit(z.x, z.z, 1, 'smash', false);
-          totalDamage += h.val || 350;
-          realDamage += h.val || 350;
-        } else if (
-          h.kind === 'prop' &&
-          typeof landmarkProps !== 'undefined' &&
-          landmarkProps?.items?.[h.id] &&
-          !landmarkProps.items[h.id].dead
-        ) {
-          const it = landmarkProps.items[h.id];
-          landmarkProps.hit(it.x, it.z, 1, 'smash', false);
-          totalDamage += h.val || 120;
-          realDamage += h.val || 120;
-        }
-      }
-      if (fx?.clear) fx.clear();
-      if (fx?.setSound) fx.setSound(prevSfx);
     }
   }
   shadowDirty = mapDirty = true;
@@ -1007,546 +970,4 @@ function resetArea(radius = 600) {
   else if (targets.length || !specialRestored)
     shout('현재 구역 건물 ' + targets.length.toLocaleString('ko-KR') + '동을 복구했어요');
   else shout('현재 구역 랜드마크 ' + specialRestored + '곳을 복구했어요');
-}
-function bytesToBase64(bytes) {
-  if (bytes.toBase64) return bytes.toBase64();
-  let bin = '',
-    chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk)
-    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-  return btoa(bin);
-}
-function base64ToBytes(str) {
-  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(str);
-  const bin = atob(str),
-    out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-function encodeBrokenBits() {
-  if (!broken.size && !pendingSavedBits && !pendingSavedRanges) return '';
-  const totalIds = Math.max(
-    152428,
-    buildings ? buildings.length : 152428,
-    pendingSavedBits ? pendingSavedBits.length * 8 : 0,
-  );
-  const bytes = new Uint8Array(Math.ceil(totalIds / 8));
-  if (pendingSavedBits) {
-    const curLen = buildings ? buildings.length : 0;
-    for (let byteIdx = curLen >> 3; byteIdx < pendingSavedBits.length && byteIdx < bytes.length; byteIdx++) {
-      const mask = pendingSavedBits[byteIdx];
-      if (!mask) continue;
-      if (byteIdx << 3 >= curLen) {
-        bytes[byteIdx] = mask;
-        continue;
-      }
-      for (let bit = 0; bit < 8; bit++) {
-        const id = (byteIdx << 3) + bit;
-        if (id >= curLen && mask & (1 << bit)) bytes[byteIdx] |= 1 << bit;
-      }
-    }
-  }
-  if (pendingSavedRanges) {
-    const curLen = buildings ? buildings.length : 0;
-    for (let i = 0; i + 1 < pendingSavedRanges.length; i += 2) {
-      const a = Math.max(curLen, pendingSavedRanges[i] | 0),
-        e = Math.min(totalIds - 1, pendingSavedRanges[i + 1] | 0);
-      for (let id = a; id <= e; id++) bytes[id >> 3] |= 1 << (id & 7);
-    }
-  }
-  for (let b of broken) {
-    const id = b.id | 0;
-    if (id >= 0 && id >> 3 < bytes.length) bytes[id >> 3] |= 1 << (id & 7);
-  }
-  return bytesToBase64(bytes);
-}
-const encodeBroken = encodeBrokenBits;
-function applyBitsetRange(bytes, startId, endId) {
-  if (!bytes || !buildings) return 0;
-  const lim = Math.min(endId, buildings.length);
-  if (startId >= lim) return 0;
-  let applied = 0;
-  const maxByte = Math.min(bytes.length - 1, (lim - 1) >> 3);
-  for (let byteIdx = startId >> 3; byteIdx <= maxByte; byteIdx++) {
-    const mask = bytes[byteIdx];
-    if (!mask) continue;
-    for (let bit = 0; bit < 8; bit++) {
-      if (!(mask & (1 << bit))) continue;
-      const id = (byteIdx << 3) + bit;
-      if (id < startId || id >= lim) continue;
-      const b = buildings[id];
-      if (b && !b.dead) {
-        toggle(b, true);
-        trackBreak(b, { fromSave: true });
-        applied++;
-      }
-    }
-  }
-  return applied;
-}
-function encodeBridgeMask() {
-  if (typeof machangBridge === 'undefined' || !machangBridge?.zones) return 0;
-  let m = 0;
-  for (let i = 0; i < machangBridge.zones.length; i++) if (machangBridge.zones[i].dead) m |= 1 << i;
-  return m;
-}
-function encodePropMask() {
-  if (typeof landmarkProps === 'undefined' || !landmarkProps?.items) return 0;
-  let m = 0;
-  for (let i = 0; i < landmarkProps.items.length; i++) if (landmarkProps.items[i].dead) m |= 1 << i;
-  return m;
-}
-function flushSave(tourView) {
-  if (inTour()) return;
-  try {
-    const payload = {
-      ver: 3,
-      tourView,
-      s: {
-        sfx,
-        bgm,
-        haptics,
-        weather: currentWeather(),
-        night,
-        tags,
-        shake,
-        showSim,
-        power,
-        toolIdx: Math.max(0, tools.indexOf(tool)),
-        pillHidden: missionPillHidden,
-      },
-      r: {
-        maxCombo: stats.maxCombo,
-        totalDamageBest: stats.totalDamageBest,
-        totalBrokenEver: stats.totalBrokenEver,
-        gnuBroken: stats.gnuBroken,
-        quakeBroken: stats.quakeBroken,
-        moodBroken: stats.moodBroken,
-        maxMeteorHit: stats.maxMeteorHit,
-        blackholeCasts: stats.blackholeCasts,
-        timeAttackBest:
-          typeof fusionRecords === 'undefined' ? stats.timeAttackBest : fusionRecords.legacyBest,
-        kaijuCasts: stats.kaijuCasts,
-        ufoCasts: stats.ufoCasts,
-        bridgeZonesMax: stats.bridgeZonesMax,
-        pylonsMax: stats.pylonsMax,
-        ncParkBroken: stats.ncParkBroken,
-        squareBroken: stats.squareBroken,
-        toolCounts: { ...stats.toolCounts },
-        visitedStops: [...stats.visitedStops],
-        completedMissions: [...stats.completedMissions],
-        named: [...stats.namedSet].slice(0, 500),
-      },
-      bits: challengeSnapshot?.bits ?? encodeBrokenBits(),
-      treeDamage: challengeSnapshot?.treeDamage ?? snapshotTreeDamage(),
-      bridgeMask: challengeSnapshot?.bridgeMask ?? encodeBridgeMask(),
-      propMask: challengeSnapshot?.propMask ?? encodePropMask(),
-      daily: dailyRecord,
-    };
-    if (challengeSnapshot) Object.assign(payload.s, challengeSnapshot.settings);
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
-    } catch (err) {
-      if (err.name !== 'QuotaExceededError') throw err;
-      // Leave the last intact city on disk, including its tree damage.
-      shout('저장 공간이 부족해 이전 도시를 유지했어요.');
-    }
-  } catch {}
-}
-function saveState(immediate = false, tourView) {
-  if (inTour()) return;
-  clearTimeout(saveTimer);
-  if (immediate) {
-    flushSave(tourView);
-    return;
-  }
-  saveTimer = setTimeout(flushSave, 450);
-}
-function onInfillMerged() {
-  // Apply only IDs which weren't loaded on startup. The first batch also includes
-  // simulated buildings, and the player may already have repaired some of them.
-  if (pendingSavedBits) {
-    applyBitsetRange(pendingSavedBits, pendingSavedStart, buildings.length);
-    pendingSavedBits = null;
-  }
-  if (pendingSavedRanges) {
-    for (let i = 0; i + 1 < pendingSavedRanges.length; i += 2) {
-      const a = Math.max(pendingSavedStart, pendingSavedRanges[i] | 0),
-        e = Math.min(buildings.length - 1, pendingSavedRanges[i + 1] | 0);
-      for (let id = a; id <= e; id++) {
-        const b = buildings[id];
-        if (b && !b.dead) {
-          toggle(b, true);
-          trackBreak(b, { fromSave: true });
-        }
-      }
-    }
-    pendingSavedRanges = null;
-  }
-  if (!showSim) displaySim(false, true);
-  if ($('#info') && typeof PACK !== 'undefined')
-    $('#info').textContent =
-      '창원시 5개 구를 배경으로 만든 미니어처 게임입니다. 공개 지도에서 가져온 건물 ' +
-      PACK.real.toLocaleString() +
-      '개와 빈 구역에 배치한 가상 건물 ' +
-      Math.max(0, buildings.length - PACK.real).toLocaleString() +
-      '개를 사용합니다. 높이와 외관, 나무, 도로 폭, 지형은 게임에 맞게 추정하거나 단순화했습니다.';
-  lastRankLv = getRankInfo().rank.lv;
-  setCount();
-  checkMissions(true);
-  if (typeof updateMapStats === 'function' && $('#map')?.open) updateMapStats();
-  mapDirty = shadowDirty = true;
-}
-function restoreSpecialMasks(data) {
-  if (data.bridgeMask || data.propMask) {
-    const prevSfx = sfx;
-    if (fx?.setSound) fx.setSound(false);
-    if (data.bridgeMask && typeof machangBridge !== 'undefined' && machangBridge?.zones) {
-      for (let i = 0; i < machangBridge.zones.length; i++) {
-        if (data.bridgeMask & (1 << i) && !machangBridge.zones[i].dead) {
-          const z = machangBridge.zones[i];
-          machangBridge.hit(z.x, z.z, 1, 'smash', false);
-          totalDamage += z.val || 350;
-          realDamage += z.val || 350;
-        }
-      }
-    }
-    if (data.propMask && typeof landmarkProps !== 'undefined' && landmarkProps?.items) {
-      for (let i = 0; i < landmarkProps.items.length; i++) {
-        if (data.propMask & (1 << i) && !landmarkProps.items[i].dead) {
-          const it = landmarkProps.items[i];
-          landmarkProps.hit(it.x, it.z, 1, 'smash', false);
-          totalDamage += it.val || 120;
-          realDamage += it.val || 120;
-        }
-      }
-    }
-    if (fx?.clear) fx.clear();
-    if (fx?.setSound) fx.setSound(prevSfx);
-  }
-}
-function restoreTourView(view, destination) {
-  if (!view) return;
-  const { x, z, dist, yaw, pitch } = view;
-  if (![x, z, dist, yaw, pitch].every(Number.isFinite)) return;
-  // updateCamera(0) applies the normal map and zoom bounds before rendering.
-  Object.assign(destination, { x, z, dist, yaw, pitch });
-}
-function loadSavedState() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem('changwon_smash_v3');
-    if (!raw) return;
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== 'object') return;
-    const s = data.s || {},
-      r = data.r || {};
-    readDailyRecord(data.daily);
-    if (data.tourView) restoreTourView(data.tourView, nav);
-    if (data.treeDamage) resetAllTrees(data.treeDamage);
-    if (typeof s.sfx === 'boolean') {
-      sfx = s.sfx;
-      fx.setSound(sfx);
-    }
-    if (typeof s.bgm === 'boolean') {
-      bgm = s.bgm;
-      if (fx?.setBgm) fx.setBgm(bgm);
-    }
-    if (typeof s.haptics === 'boolean') haptics = s.haptics;
-    if (typeof s.tags === 'boolean') tags = s.tags;
-    if (typeof s.shake === 'boolean') shake = s.shake;
-    if (typeof s.pillHidden === 'boolean') {
-      missionPillHidden = s.pillHidden;
-      if ($('#missionPill')) $('#missionPill').hidden = missionPillHidden;
-    }
-    if (typeof s.weather === 'string' && typeof applyWeather === 'function') applyWeather(s.weather, true);
-    else if (typeof s.night === 'boolean') {
-      night = s.night;
-      if (typeof setWeather === 'function') setWeather(night ? 'night' : 'day');
-      else lighting();
-    }
-    if (typeof s.power === 'number') modifyPower(s.power, true);
-    if (typeof s.toolIdx === 'number') selectTool(clamp(s.toolIdx, 0, tools.length - 1), true);
-    if (typeof s.showSim === 'boolean' && !s.showSim) displaySim(false, true);
-    if (typeof r.maxCombo === 'number') stats.maxCombo = r.maxCombo;
-    if (typeof r.totalDamageBest === 'number') stats.totalDamageBest = r.totalDamageBest;
-    if (typeof r.totalBrokenEver === 'number') stats.totalBrokenEver = r.totalBrokenEver;
-    if (typeof r.gnuBroken === 'number') stats.gnuBroken = r.gnuBroken;
-    if (typeof r.quakeBroken === 'number') stats.quakeBroken = r.quakeBroken;
-    if (typeof r.moodBroken === 'number') stats.moodBroken = r.moodBroken;
-    if (typeof r.maxMeteorHit === 'number') stats.maxMeteorHit = r.maxMeteorHit;
-    if (typeof r.blackholeCasts === 'number') stats.blackholeCasts = r.blackholeCasts;
-    if (typeof r.timeAttackBest === 'number') stats.timeAttackBest = r.timeAttackBest;
-    if (typeof initFusionRecords === 'function') initFusionRecords();
-    if (typeof r.kaijuCasts === 'number') stats.kaijuCasts = r.kaijuCasts;
-    if (typeof r.ufoCasts === 'number') stats.ufoCasts = r.ufoCasts;
-    if (typeof r.bridgeZonesMax === 'number') stats.bridgeZonesMax = r.bridgeZonesMax;
-    if (typeof r.pylonsMax === 'number') stats.pylonsMax = r.pylonsMax;
-    if (typeof r.ncParkBroken === 'number') stats.ncParkBroken = r.ncParkBroken;
-    if (typeof r.squareBroken === 'number') stats.squareBroken = r.squareBroken;
-    if (r.toolCounts && typeof r.toolCounts === 'object') {
-      for (const k of Object.keys(stats.toolCounts))
-        if (typeof r.toolCounts[k] === 'number') stats.toolCounts[k] = r.toolCounts[k];
-    }
-    if (Array.isArray(r.visitedStops)) r.visitedStops.forEach((v) => stats.visitedStops.add(v));
-    if (Array.isArray(r.completedMissions))
-      r.completedMissions.forEach((v) => stats.completedMissions.add(v));
-    if (Array.isArray(r.named)) r.named.forEach((v) => stats.namedSet.add(v));
-    pendingSavedStart = buildings.length;
-    if (typeof data.bits === 'string' && data.bits.length) {
-      const bytes = base64ToBytes(data.bits);
-      applyBitsetRange(bytes, 0, buildings.length);
-      if (buildings.length < bytes.length * 8) pendingSavedBits = bytes;
-    } else if (Array.isArray(data.b)) {
-      let hasBeyond = false;
-      for (let i = 0; i + 1 < data.b.length; i += 2) {
-        const rawA = Math.max(0, data.b[i] | 0),
-          rawE = data.b[i + 1] | 0;
-        if (rawE >= buildings.length) hasBeyond = true;
-        const e = Math.min(buildings.length - 1, rawE);
-        for (let id = rawA; id <= e; id++) {
-          let b = buildings[id];
-          if (b && !b.dead) {
-            toggle(b, true);
-            trackBreak(b, { fromSave: true });
-          }
-        }
-      }
-      if (hasBeyond) pendingSavedRanges = data.b.slice();
-    }
-    restoreSpecialMasks(data);
-    bridgeAllCelebrated = currentBridgeBroken() >= 10;
-    lastRankLv = getRankInfo().rank.lv;
-    if (typeof syncOptions === 'function') syncOptions();
-    setCount();
-    checkMissions(true);
-    mapDirty = shadowDirty = true;
-  } catch {
-  } finally {
-    if (typeof initFusionRecords === 'function') initFusionRecords();
-  }
-}
-function pan(dx, dy) {
-  let scale = (2 * Math.tan((19 * pi) / 180) * cam.dist) / H(),
-    s = Math.sin(cam.yaw),
-    c = Math.cos(cam.yaw);
-  dy /= Math.sin(cam.pitch);
-  nav.x -= (c * dx + s * dy) * scale;
-  nav.z -= (-s * dx + c * dy) * scale;
-}
-function zoom(f, x, y) {
-  let old = nav.dist;
-  nav.dist = clamp(old * f, 98, 2440);
-  if (x != null) {
-    let p = groundAt(x, y, false);
-    if (p) {
-      let r = 1 - nav.dist / old;
-      nav.x += (p.x - cam.x) * r;
-      nav.z += (p.z - cam.z) * r;
-    }
-  }
-}
-const toolHints = [
-  '',
-  '선택한 곳에 운석을 떨어뜨려요',
-  '주변 건물을 소용돌이로 휩쓸어요',
-  '누른 곳의 건물을 다시 세워요',
-  '충격파로 넓은 구역에 대지진을 일으켜요',
-  '클릭·드래그로 궤도 레이저를 그어보세요',
-  '주변 건물을 빨아들여 블랙홀로 폭파해요',
-  '괴수를 소환하고 눌러서 이동시켜요',
-  'UFO가 건물과 차량을 빨아올려요',
-  '가까운 지붕으로 번개가 차례로 이어져요',
-];
-function selectTool(idx, silent = false) {
-  idx = clamp(idx, 0, tools.length - 1);
-  if (!silent && inTour() && tools[idx] === 'restore') return;
-  if (!silent && timeAttack.active && (timeAttack.daily || tools[idx] === 'restore')) return;
-  tool = tools[idx];
-  $$('.tool').forEach((e, i) => {
-    e.classList.toggle('selected', i === idx);
-    e.setAttribute('aria-pressed', i === idx);
-  });
-  expandToolTray(false);
-  if (idx === 0) showHint();
-  else {
-    $('#hint').textContent = toolHints[idx] || '';
-    $('#hint').classList.remove('hide');
-  }
-  if (!silent) saveState();
-}
-function initInput() {
-  if (typeof fx !== 'undefined' && fx && !fx.onBossStep) fx.onBossStep = onBossDestroy;
-  world.addEventListener('contextmenu', (e) => e.preventDefault());
-  world.addEventListener(
-    'wheel',
-    (e) => {
-      e.preventDefault();
-      zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 16 : 1), -240, 240) * 0.0017), e.clientX, e.clientY);
-    },
-    { passive: false },
-  );
-  world.addEventListener('pointerdown', (e) => {
-    if (e.button > 2) return;
-    if ($('#dock').classList.contains('expanded')) {
-      expandToolTray(false);
-      return;
-    }
-    fx.unlock();
-    if (bgm && !bgmStarted && fx?.setBgm) {
-      bgmStarted = true;
-      fx.setBgm(true);
-    }
-    world.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, {
-      x: e.clientX,
-      y: e.clientY,
-      ox: e.clientX,
-      oy: e.clientY,
-      time: clock,
-      btn: e.button,
-      moved: false,
-    });
-    if (pointers.size > 1) {
-      actionHeld = false;
-      for (let p of pointers.values()) p.moved = true;
-    }
-    if (e.shiftKey && e.button === 0) {
-      actionHeld = true;
-      castAt(e.clientX, e.clientY);
-    }
-  });
-  world.addEventListener('pointermove', (e) => {
-    let p = pointers.get(e.pointerId);
-    if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY };
-    if (!p) return;
-    let x = e.clientX,
-      y = e.clientY,
-      dx = x - p.x,
-      dy = y - p.y;
-    if (pointers.size > 2) {
-      p.x = x;
-      p.y = y;
-      return;
-    }
-    if (pointers.size === 2) {
-      let q = [...pointers.values()].find((v) => v !== p);
-      let mx0 = (p.x + q.x) * 0.5,
-        my0 = (p.y + q.y) * 0.5,
-        mx1 = (x + q.x) * 0.5,
-        my1 = (y + q.y) * 0.5;
-      let len = Math.hypot(p.x - q.x, p.y - q.y),
-        after = Math.hypot(x - q.x, y - q.y);
-      if (len > 20 && after > 20) {
-        zoom(len / after, mx1, my1);
-        let a = Math.atan2(y - q.y, x - q.x) - Math.atan2(p.y - q.y, p.x - q.x);
-        nav.yaw += Math.atan2(Math.sin(a), Math.cos(a));
-        nav.pitch = clamp(nav.pitch + (my1 - my0) * 0.0045, 0.22, 1.49);
-      }
-    } else if (actionHeld || (e.shiftKey && p.btn === 0)) {
-      p.moved = true;
-      let cd =
-        tool === 'smash' ? 0.085 : tool === 'laser' ? 0.11 : tool === 'kaiju' || tool === 'ufo' ? 0.65 : 0.25;
-      if (clock - lastCast > cd) castAt(x, y, true);
-    } else if (p.moved || Math.hypot(x - p.ox, y - p.oy) > 5) {
-      p.moved = true;
-      world.classList.add('grabbing');
-      if (p.btn === 0) pan(dx, dy);
-      else {
-        nav.yaw -= dx * 0.006;
-        nav.pitch = clamp(nav.pitch + dy * 0.005, 0.22, 1.49);
-      }
-    }
-    p.x = x;
-    p.y = y;
-  });
-  function up(e) {
-    let p = pointers.get(e.pointerId);
-    if (p && !actionHeld && p.btn === 0 && !p.moved && e.type === 'pointerup') castAt(e.clientX, e.clientY);
-    pointers.delete(e.pointerId);
-    if (!pointers.size) {
-      world.classList.remove('grabbing');
-      actionHeld = false;
-    }
-  }
-  for (let type of ['pointerup', 'pointercancel', 'lostpointercapture']) world.addEventListener(type, up);
-  world.addEventListener('pointerleave', () => (hover = null));
-  addEventListener('blur', () => {
-    keys.clear();
-    pointers.clear();
-    actionHeld = false;
-    hover = null;
-    world.classList.remove('grabbing');
-  });
-  addEventListener('pagehide', () => flushSave());
-  addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('keydown', (e) => {
-    if (document.querySelector('dialog[open]')) return;
-    if (inTour() && ['KeyH', 'KeyV', 'KeyC', 'KeyP', 'KeyT', 'KeyM', 'KeyR', 'Space'].includes(e.code)) return;
-    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
-      e.preventDefault();
-      undo();
-      return;
-    }
-    if (
-      e.ctrlKey ||
-      e.metaKey ||
-      e.altKey ||
-      (e.code === 'Space' && e.target.closest?.('button:focus-visible'))
-    )
-      return;
-    keys.add(e.code);
-    if (e.repeat) return;
-    if (/^(Digit|Numpad)[0-9]$/.test(e.code)) selectTool((Number(e.code.slice(-1)) + 9) % 10);
-    else if (e.code === 'KeyH' && !timeAttack.active) toggleHud(!$('#hud').hidden);
-    else if (e.code === 'KeyV') {
-      $('#followBtn')?.click();
-    } else if (e.code === 'Equal' || e.code === 'NumpadAdd') zoom(0.76);
-    else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoom(1.31);
-    else if (e.code === 'Space') {
-      e.preventDefault();
-      $('#slow').click();
-      shout(slow ? '슬로 모션 켜짐' : '기본 속도');
-    } else if (e.code === 'KeyC') {
-      $('#rotate').click();
-      shout(rotating ? '자동 회전 켜짐' : '자동 회전 꺼짐');
-    } else if (e.code === 'BracketLeft' || e.code === 'BracketRight')
-      modifyPower(power + (e.code === 'BracketLeft' ? -1 : 1));
-    else if (e.code === 'KeyP') {
-      if (typeof openSnapshot === 'function') openSnapshot();
-    } else if (e.code === 'KeyT') {
-      if (typeof openModes === 'function') openModes();
-    } else {
-      let id = { KeyN: 'compass', KeyM: 'where', KeyF: 'full', KeyS: 'sound', KeyR: 'reset', Slash: 'help' }[
-        e.code
-      ];
-      if (id) $('#' + id).click();
-    }
-  });
-}
-function advanceInput(dt) {
-  if (combo > 1) {
-    const bar = $('#comboBar');
-    if (bar) bar.style.transform = 'scaleX(' + clamp((comboUntil - clock) / 2.6, 0, 1).toFixed(3) + ')';
-  }
-  if (document.querySelector('dialog[open]')) {
-    keys.clear();
-    return;
-  }
-  if (timeAttack.active && !advanceChallenge()) return;
-  const k = (code) => Number(keys.has(code));
-  if (rotating && !pointers.size) nav.yaw += dt * 0.165;
-  pan(
-    (k('ArrowLeft') - k('ArrowRight')) * dt * H() * 0.66,
-    (k('ArrowUp') - k('ArrowDown')) * dt * H() * 0.66,
-  );
-  nav.yaw += (k('KeyE') - k('KeyQ')) * dt * 1.7;
-  if (pointers.size === 1) {
-    let p = pointers.values().next().value;
-    let cd = tool === 'smash' ? 0.17 : tool === 'laser' ? 0.13 : 0.65;
-    if (p.btn === 0 && !p.moved && clock - p.time > 0.41 && clock - lastCast > cd) {
-      const repeated = actionHeld;
-      actionHeld = true;
-      castAt(p.x, p.y, repeated);
-    }
-  }
 }

@@ -1,4 +1,3 @@
-'use strict';
 const T = THREE,
   $ = (s) => document.querySelector(s),
   $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -23,8 +22,7 @@ const X = (lon) => (lon - 128.6) * 91000,
   Z = (lat) => (35.2 - lat) * 111000;
 const nav = { x: -4095, z: 2164, dist: 627, yaw: 0.64, pitch: 0.64 },
   cam = { ...nav };
-const start = { ...nav },
-  tileSize = 512,
+const tileSize = 512,
   tiles = new Map(),
   key = (i, j) => i + j * 1024;
 let heights,
@@ -170,13 +168,23 @@ function grid(x, z) {
   const m = meta;
   return [clamp((x - m.x0) * m.sx, 0, m.width - 1.01), clamp((z - m.z0) * m.sz, 0, m.height - 1.01)];
 }
+// Restore the DEM vertical scale around Kyungnam University. Fade into the
+// game's compressed mountains without a step at the edge of the campus.
+function terrainScale(x, z) {
+  const dx = x + 4158, dz = z - 2126;
+  const d2 = dx * dx + dz * dz;
+  if (d2 >= 1400 ** 2) return 0.76;
+  if (d2 <= 720 ** 2) return 1;
+  const t = (Math.sqrt(d2) - 720) / 680;
+  return 1 - 0.24 * t * t * (3 - 2 * t);
+}
 function surface(x, z) {
   const [u, v] = grid(x, z),
     k = (u | 0) + (v | 0) * meta.width,
     a = u % 1,
     b = v % 1,
     j = k + meta.width;
-  return lerp(lerp(heights[k], heights[k + 1], a), lerp(heights[j], heights[j + 1], a), b) * 0.76;
+  return lerp(lerp(heights[k], heights[k + 1], a), lerp(heights[j], heights[j + 1], a), b) * terrainScale(x, z);
 }
 function land(x, z) {
   let [u, v] = grid(x, z);
@@ -406,6 +414,7 @@ async function main() {
     indexData();
     initScene();
     initHUD();
+    initCampusUI();
     initInput();
     initLabels();
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) shake = false;

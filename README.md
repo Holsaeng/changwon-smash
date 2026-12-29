@@ -15,6 +15,12 @@
 
 도시와 개인 기록은 해당 기기와 브라우저의 로컬 저장소에 남습니다. 첫 접속 시 지도 데이터 다운로드와 서비스 워커 설치가 끝나면 오프라인으로 다시 열 수 있습니다. 브라우저에서 사이트 데이터를 삭제하면 기록과 캐시도 사라집니다.
 
+### 경남대 탐방
+
+자유 모드에서 미니맵 위의 **경남대 탐방**을 누르면 주요 건물 21동을 찾아가거나 본관 앞에서 걷고 날 수 있습니다. 탐방 중에는 드래그로 시선을 돌리고 길게 눌러 전진합니다. 비행 고도는 두 손가락으로 위아래로 밀어 조절합니다. 키보드에서는 WASD로 이동하고 Q/E로 고도를 바꾸며 Esc로 원래 시점에 돌아옵니다. 지도에 기록된 건물만 표시하는 설정은 창원 전역에 적용되고 기기에 저장됩니다.
+
+건물 윤곽과 길은 기존 지도 데이터를 따릅니다. 본관 반경 720m에서 원본 고도 모델의 수직 비율을 유지하고 1.4km까지 주변 지형에 연결합니다. [학교 안내도](https://www.kyungnam.ac.kr/bbs/rach/2053/101214/download.do#page=65)와 [학교 상징물](https://www.kyungnam.ac.kr/ko/4242/subview.do)을 참고했습니다. 층수, 건물 높이, 마감, 출입구, 소형 시설의 위치와 형태는 게임용 추정치입니다.
+
 ## 조합 공격
 
 첫 공격 뒤 3초 안에 표시된 원을 한 번 더 누르세요. 하단의 추천 도구를 선택해 조합할 수 있고, 도구 순서는 자유입니다. 두 번째 지정점을 중심으로 두 도구 중 큰 반경의 1.2배까지 피해가 퍼집니다.
@@ -45,12 +51,17 @@ node scripts/serve.mjs
 | `src/index.html`, `src/*.css` | 한국어 UI와 SVG 도구, 반응형 화면 |
 | `src/pack.json`, `assets/` | 지도 메타데이터와 저작권 고지, 압축 지도 데이터, Three.js, 글꼴 |
 | `src/city.js`, `terrain.js`, `buildings.js` | 데이터 로드, 공간 인덱스, 타일과 건물 생성 |
-| `src/scene.js`, `effects.js`, `traffic.js`, `bridge.js`, `landmarks.js` | 카메라, 조명, 효과음, 입자와 도시 오브젝트 |
-| `src/play.js`, `targeting.js`, `challenge.js` | 입력, 대상 판정, 파괴·복구, 기록 저장, 도전 |
+| `src/scene.js`, `traffic.js`, `bridge.js`, `landmarks.js` | 카메라, 조명, 교통과 도시 오브젝트 |
+| `src/play.js`, `targeting.js`, `challenge.js` | 대상 판정, 파괴·복구, 실행 취소, 도전 |
+| `src/input.js`, `save.js` | 마우스·터치·키보드 입력, 도시 상태 저장과 복원 |
 | `src/fusion.js`, `fusion-play.js`, `fusion-hud.js`, `records.js` | 조합 판정, 피해 정산, 도감과 별도 기록 |
-| `src/impacts.js`, `energy.js`, `giants.js`, `fusion-fx.js` | 도구와 조합 연출. `scripts/effects.mjs`가 CityFX 내부에 결합 |
+| `src/effects.js`, `effect-batches.js`, `audio.js` | CityFX 실행 흐름, 렌더링 버퍼와 오브젝트 풀, 사운드 |
+| `src/debris.js`, `collapse.js`, `lightning.js`, `boss-fx.js` | 파편 물리, 건물 붕괴, 연쇄번개, 괴수와 UFO |
+| `src/impacts.js`, `energy.js`, `giants.js`, `fusion-fx.js` | 공통 타격 효과, 도구와 조합 연출 |
 | `src/hud.js`, `views.js` | HUD, 지도, 시점 저장과 공유, 인증샷 |
 | `src/sw.js`, `scripts/build.mjs` | 오프라인 캐시와 배포용 정적 파일 생성 |
+
+게임 스크립트의 실행 순서는 `scripts/build.mjs`에서 관리합니다. CityFX 전용 파일은 `scripts/effects.mjs`가 같은 함수 안에 묶어 내부 변수와 GPU 버퍼를 공유합니다. 효과 테스트도 같은 조립 과정을 사용합니다.
 
 각 JS 파일은 빌드 스크립트에 명시된 순서로 하나의 클래식 스크립트에 합쳐지며 스코프를 공유합니다. 빌드는 앱과 CSS 내용 해시를 파일명에 넣고 서비스 워커의 캐시 버전을 갱신합니다. 기존 지도 파일을 교체할 때는 해시가 포함된 새 이름을 사용하고 `src/pack.json`의 경로도 바꾸세요. 기존 저장 데이터의 비트 위치는 건물 순서에 의존합니다.
 

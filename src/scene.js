@@ -680,9 +680,7 @@ function initScene() {
         break;
     }
   };
-  fx.onBossStep = (x, z, r, tool) => {
-    if (typeof onBossDestroy === 'function') onBossDestroy(x, z, r, tool);
-  };
+  fx.onBossStep = onBossDestroy;
   aimRing = makeAimRing();
   scene.add(aimRing);
   applyAtmosphere(curWeather());
@@ -725,7 +723,9 @@ function updateCamera(dt) {
     }
   }
   nav.pitch = clamp(nav.pitch, 0.22, 1.49);
-  nav.dist = clamp(nav.dist, 98, 2440);
+  const exploring = typeof campusLens !== 'undefined' && campusLens;
+  const minZoom = typeof campusZoomLimit === 'function' ? campusZoomLimit(nav.x, nav.z) : 98;
+  nav.dist = clamp(nav.dist, minZoom, 2440);
   nav.x = clamp(nav.x, -22700, 22100);
   nav.z = clamp(nav.z, -21400, 18300);
   const a = dt === 0 ? 1 : 1 - Math.exp(-dt * 14);
@@ -739,10 +739,10 @@ function updateCamera(dt) {
   trauma = Math.max(0, trauma - 1.75 * dt);
   impulse = Math.max(0, impulse - 3.8 * dt);
   fovBoost *= dt ? Math.exp(-dt * 9) : 0;
-  const targetFov = 38 + (shake ? fovBoost : 0);
+  const targetFov = exploring ? 68 : 38 + (shake ? fovBoost : 0);
   // Keep the sea and shallow seabed (only 0.76 m apart) in distinct
   // depth bins at overview distances, retaining close inspection at street level.
-  const near = clamp(Math.floor(cam.dist / 120), 1, 18);
+  const near = exploring ? 0.18 : clamp(Math.floor(cam.dist / 120), 1, 18);
   if (Math.abs(camera.fov - targetFov) > 0.015 || camera.near !== near) {
     camera.near = near;
     camera.fov = targetFov;
@@ -753,9 +753,12 @@ function updateCamera(dt) {
   const sx = amp * (Math.sin(clock * 47.3) * 0.6 + Math.sin(clock * 89.1) * 0.4);
   const sy = amp * (Math.cos(clock * 53.7) * 0.6 + Math.sin(clock * 97.4) * 0.4);
   const sz = amp * (Math.sin(clock * 41.9) * 0.5 + Math.cos(clock * 73.2) * 0.5);
-  camera.position.set(x + sx, Math.max(y + dy, surface(x, z) + 25) + sy, z + sz);
-  camera.lookAt(cam.x + sx * 0.35, y + sy * 0.2, cam.z + sz * 0.35);
-  if (s2 > 0.001) camera.rotateZ(s2 * 0.032 * Math.sin(clock * 61.5));
+  if (exploring) campusPose(y);
+  else {
+    camera.position.set(x + sx, Math.max(y + dy, surface(x, z) + 25) + sy, z + sz);
+    camera.lookAt(cam.x + sx * 0.35, y + sy * 0.2, cam.z + sz * 0.35);
+    if (s2 > 0.001) camera.rotateZ(s2 * 0.032 * Math.sin(clock * 61.5));
+  }
   camera.updateMatrixWorld();
   if (skyDome) skyDome.position.copy(camera.position);
   const haze = WEATHER_PRESETS[curWeather()].fog;
@@ -820,7 +823,8 @@ function refreshTiles(instant = false) {
     Math.floor(cam.x / factor),
     Math.floor(cam.z / factor),
     Math.floor(cam.yaw * 12),
-    Math.floor(cam.pitch * 15),
+    Math.floor((typeof campusLens !== 'undefined' && campusLens ? campusLens.tilt : cam.pitch) * 15),
+    typeof campusLens !== 'undefined' && campusLens ? Math.floor(campusLens.height / 15) : -1,
     Math.round(cam.dist / 30),
   ].join(':');
   if (key !== lastGrid || instant) {

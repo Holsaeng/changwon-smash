@@ -27,7 +27,7 @@ function decodeView(value) {
     x > 22100 ||
     z < -21400 ||
     z > 18300 ||
-    dist < 98 ||
+    dist < (typeof campusZoomLimit === 'function' ? campusZoomLimit(x, z) : 98) ||
     dist > 2440 ||
     Math.abs(yaw) > 6.284 ||
     pitch < 0.22 ||
@@ -136,6 +136,7 @@ function initViews() {
     }
   };
   $('#perspective').onclick = () => {
+    if (typeof campusLens !== 'undefined' && campusLens) setCampusCamera('orbit');
     setFollowMode(false);
     if (nav.pitch > 0.99) {
       nav.pitch = 0.64;

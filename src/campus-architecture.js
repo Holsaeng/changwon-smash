@@ -1,0 +1,103 @@
+// Names and outlines come from the bundled city extract. Heights (metres), storeys,
+// palette and entrance placement are art direction, not survey measurements.
+const campusProfiles = new Map();
+for (const [name, kind, floors, height, color, roof, mode] of [
+  ['본관', 'hall', 5, 21, 0xe4daca, 0xb7bec1, 1],
+  ['중앙도서관', 'library', 6, 24, 0xdbc6ac, 0x9caeae, 4],
+  ['경남대학교박물관', 'museum', 3, 15, 0xc1957e, 0x8d999a, 1],
+  ['제1한마생활관', 'dorm', 9, 31, 0xd5b9a3, 0x94aba9, 2],
+  ['제2한마생활관', 'dorm', 10, 34, 0xe9d8c2, 0x97abaa, 2],
+  ['법정관', 'faculty', 5, 20, 0xd0ab93, 0xadb6b0, 4],
+  ['제2경상관', 'faculty', 5, 20, 0xdec5aa, 0x96b0aa, 4],
+  ['고운관(인문관)', 'faculty', 7, 28, 0xd8b69d, 0xb3bfba, 4],
+  ['교육관', 'faculty', 5, 20, 0xc99e87, 0x98b6ac, 1],
+  ['한마미래관', 'arts', 6, 25, 0xdddcd0, 0x8ba8ae, 3],
+  ['문무관', 'faculty', 3, 12, 0xd9b79f, 0xa6bfb9, 1],
+  ['제1공학관', 'lab', 6, 27, 0xded3c1, 0x9bb9b2, 4],
+  ['제2공학관', 'lab', 5, 21, 0xddcbbc, 0xa3b2b1, 4],
+  ['성훈관(제3공학관)', 'lab', 5, 22, 0xd8b6a2, 0x9bbcae, 4],
+  ['제4공학관', 'lab', 5, 21, 0xe5d7cb, 0x9fafae, 4],
+  ['제5공학관', 'lab', 6, 25, 0xe4d4be, 0x9eada9, 4],
+  ['건강과학관', 'lab', 5, 21, 0xd0afa2, 0xa8b6af, 4],
+  ['산학협력관', 'lab', 5, 21, 0xdedbce, 0x96aeaf, 3],
+  ['생활과학관', 'faculty', 4, 17, 0xccaa96, 0x9dbcb5, 4],
+  ['디자인관', 'arts', 5, 22, 0xeae1cf, 0x8ea7b6, 3],
+  ['예술관', 'arts', 4, 18, 0xd7cabc, 0x95adb4, 4],
+]) {
+  campusProfiles.set(name, { kind, floors, height, color, roof, mode, sign: 26 + campusProfiles.size });
+}
+
+let hallSteps;
+function hallWalkHeight(x, z, ground) {
+  if (!hallSteps || hallSteps.b.dead) return ground;
+  const dx = x + 4142.25, dz = z - 2128.65;
+  const front = dx * 0.9905 + dz * 0.1378;
+  if (front > 13 || front < 0 || Math.abs(dz * 0.9905 - dx * 0.1378) > 13.5) return ground;
+  const { foot, rise } = hallSteps;
+  return Math.max(ground, foot + rise * Math.min(1, (13 - front) / 7.3));
+}
+
+function campusProfile(b) {
+  if (!(b.x > -4420 && b.x < -3950 && b.z > 1620 && b.z < 2460)) return null;
+  return campusProfiles.get(b.name) || null;
+}
+
+// styleBuilding normalizes winding. Prefer an accessible frontage looking
+// towards the quad rather than the longest edge of a rear service wing.
+function campusEntrance(batch, b, profile) {
+  const p = b.poly;
+  let best = 0, front;
+  for (let i = 0; i < p.length; i += 2) {
+    const j = (i + 2) % p.length;
+    const dx = p[j] - p[i], dz = p[j + 1] - p[i + 1], length = Math.hypot(dx, dz);
+    if (length < 7) continue;
+    const x = p[i] + dx / 2, z = p[i + 1] + dz / 2;
+    const ax = dx / length, az = dz / length;
+    const toward = (az * (-4090 - x) - ax * (2110 - z)) / Math.max(1, Math.hypot(-4090 - x, 2110 - z));
+    const score = Math.min(length, 32) * (1.3 + toward) / (1 + Math.abs(surface(x, z) - b.y) * .4);
+    if (score <= best || pointIn(x + az * 3, z - ax * 3, p)) continue;
+    best = score;
+    front = { x, z, ax, az, length };
+  }
+  if (!front) return;
+  const { x, z, ax, az, length } = front;
+  const angle = -Math.atan2(az, ax);
+  const block = (r, f, level, w, h, d, col, top = col) =>
+    batch.box(x + ax*r + az*f, b.y + level, z + az*r - ax*f, w, h, d, angle, col, top);
+  const face = (f, w, level, h, col, mode, cols = 1, rows = 1) =>
+    batch.face(x + az*f - ax*w/2, z - ax*f - az*w/2, x + az*f + ax*w/2, z - ax*f + az*w/2,
+      b.y + level, b.y + level + h, col, mode, cols, rows);
+  const kind = profile.kind;
+  const civic = kind === 'library' || kind === 'museum';
+  const width = Math.min(length * .82, civic ? 17 : kind === 'dorm' ? 8 : 12);
+  const stone = 0xece5d5, steel = 0x576e80;
+  const base = Math.max(-1, Math.min(1, surface(x, z) - b.y)) + .35;
+  const below = Math.min(b.low - b.y, base - .5);
+  block(0, 1, below, width, base - below, 2.1, 0x988f84, stone);
+  face(.15, width * .88, base, 3.2, steel, 3, 5);
+  block(0, 1.35, base + 3.2, width, .42, 2.85, steel, 0xa9bfc5);
+  face(2.82, Math.min(width * .94, 8), base + 3.2, 1.25, 0xffffff, profile.sign);
+  block(0, 2.65, base + 3.55, Math.min(width * .94, 8), .9, .26, steel);
+  const crown = kind === 'dorm' || kind === 'arts' || kind === 'library';
+  const high = crown ? b.h + .85 : civic ? 8 : 4.7;
+  if (crown) {
+    block(0, .32, base + 4.45, width, high - base - 4.45, .75, steel);
+    face(.74, width * .88, base + 4.45, high - base - 4.45, steel, 3, 4, b.floors - 1);
+  }
+  for (const side of [-1, 1]) {
+    block(side * width * .44, 1.72, base, .48, 3.2, .48, stone);
+    block(side * width * .46, .5, base, .7, high - base, 1.1, civic ? stone : b.color);
+  }
+  block(0, .55, high, width + .5, .48, 1.35, stone);
+  if (kind === 'lab') {
+    for (let i = 2; i <= b.floors; i++)
+      block(0, .16, i * b.h / b.floors - .36, length * .97, .32, .5, stone);
+  }
+}
+
+function campusShopfront(batch, b, tx, tz, ax, az, l, base) {
+  const angle = -Math.atan2(az, ax);
+  batch.face(tx - ax*l, tz - az*l, tx + ax*l, tz + az*l, base - .45, base + 2.3, 0x405462, 3, 4);
+  batch.box(tx + az*.78, base + 2, tz - ax*.78, l*2, .3, .14, angle,
+    [0x356963, 0xb85a47, 0x335376][b.id % 3]);
+}

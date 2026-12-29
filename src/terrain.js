@@ -83,7 +83,7 @@ function line(g, p, width, col, dash) {
   g.stroke();
   if (dash) g.setLineDash([]);
 }
-function pitch(g, p, bb, name) {
+function pitch(g, p) {
   let { w, d, angle, x, z } = footprint(p);
   if (d > w) {
     let t = w;
@@ -263,7 +263,7 @@ function paint(t, hi, lamps) {
   g.drawImage(base40, 0, 0, n, n);
   g.scale(s, s);
   g.translate(-t.x, -t.z);
-  for (let [k, name, p] of t.as) {
+  for (const [k, , p] of t.as) {
     const fill = areaFill[k];
     if (!fill) continue;
     trace(g, p, true);
@@ -274,9 +274,10 @@ function paint(t, hi, lamps) {
       g.strokeStyle = '#b7e9ce';
       g.stroke();
     }
-    if (k === 'pitch' && hi) pitch(g, p, null, name);
+    if (k === 'pitch' && hi) pitch(g, p);
     if (k === 'parking' && hi) paintParking(g, p);
   }
+  if (typeof paintCampusGrounds === 'function') paintCampusGrounds(g, t, hi);
   for (let b of t.bs) {
     trace(g, b.poly, true);
     g.lineJoin = 'round';
@@ -435,6 +436,7 @@ function makeGround(t, hi) {
   ground.userData.terrain = true;
   t.group.add(ground);
   t.ground = ground;
+  if (hi && typeof addCampusGrounds === 'function') addCampusGrounds(t, pos, n);
 }
 // Reuse the two asphalt palette colours in paintRoads as a soft mask in
 // linear RGB. The texture's alpha remains dedicated to the streetlights.

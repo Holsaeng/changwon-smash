@@ -63,7 +63,10 @@ function tourRefresh() {
     $('#tourResult').close();
     return;
   }
-  const hits = stage.targets.filter((_, i) => tour.hits & (1 << i)).length;
+  let hits = 0;
+  for (let i = 0; i < stage.targets.length; i++) {
+    if (tour.hits & (1 << i)) hits++;
+  }
   $('#tourPlace').textContent = stage.place;
   $('#tourHelp').disabled = tour.done;
   $('#tourCount').textContent = '공격 ' + tour.casts + '회 · 표적 ' + hits + '/' + stage.targets.length;

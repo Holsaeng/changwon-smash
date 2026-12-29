@@ -1,0 +1,84 @@
+#campusOpen, #campusTrip button, #campus .helpbody button, #campusList {
+  font: inherit;
+  font-weight: 850;
+  background: var(--sun);
+  color: var(--ink);
+  border: var(--border);
+  border-radius: 14px;
+  box-shadow: 0 3px var(--ink);
+  padding: 9px 12px;
+  min-height: 42px;
+}
+#campusOpen {
+  font-size: 14px;
+  margin-bottom: 5px;
+}
+#hud.timed #campusOpen, .exploring #hud, .exploring #markers {
+  display: none;
+}
+#campus .helpbody {
+  display: grid;
+  gap: 12px;
+}
+#campus .helpbody div {
+  display: flex;
+  gap: 10px;
+}
+#campus .helpbody div button {
+  flex: 1;
+}
+#campusList, #campusTrip #campusEnd, #campus .helpbody #campusFly {
+  background: white;
+}
+#campus label, #campus strong {
+  font-weight: 850;
+}
+#campus label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+#campus label[for] {
+  padding: 0;
+  border: 0;
+  justify-content: flex-start;
+  min-height: 0;
+}
+#campus hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid #ccd1d5;
+}
+#campusReal {
+  appearance: auto;
+  width: 20px;
+  height: 20px;
+}
+#campus p {
+  color: #40516b;
+}
+#campusTrip:not([hidden]) {
+  position: fixed;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  bottom: calc(18px + var(--sab));
+  left: 0;
+  right: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+#campusTrip button {
+  pointer-events: auto;
+}
+#campusHint {
+  text-align: center;
+  flex-basis: 100%;
+  font-weight: 750;
+  font-size: 13px;
+  color: white;
+  background: #132541ce;
+  padding: 6px;
+}

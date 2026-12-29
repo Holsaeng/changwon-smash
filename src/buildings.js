@@ -27,9 +27,12 @@ function shopSigns() {
     '사진관',
     '경남대학교',
   ];
-  const signs = canvas(512, 2048),
+  if (typeof campusProfiles !== 'undefined') labels.push(...campusProfiles.keys());
+  // Forty rows fit in the original mobile texture budget.
+  const signs = canvas(512, 1920),
     g = signs.getContext('2d');
-  for (let i = 0; i < 16; i++) {
+  g.scale(1, 48 / 128);
+  for (let i = 0; i < labels.length; i++) {
     g.fillStyle = [
       '#176c60',
       '#e35133',
@@ -47,13 +50,13 @@ function shopSigns() {
       '#d55c7d',
       '#485474',
       '#385682',
-    ][i];
+    ][i] || '#1d4769';
     g.fillRect(0, i * 128, 512, 128);
     g.fillStyle = '#fff9e7';
     g.font = '900 85px Pretendard, Malgun Gothic, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(labels[i].split('').join(' '), 256, i * 128 + 66, 465);
+    g.fillText(i < 16 ? labels[i].split('').join(' ') : labels[i], 256, i * 128 + 66, 465);
   }
   const tx = new T.CanvasTexture(signs);
   tx.colorSpace = T.SRGBColorSpace;
@@ -111,7 +114,7 @@ const facadeShader = `
   // Average undersampled panes before they can flicker at distant zoom.
   winLight=mix(.17,(a>.49?(.56+.54*a):0.)*mask,lod)*windowNight;
  }else if(mode>=10.){
-  diffuseColor.rgb=texture2D(signs,vec2(fUV.x,1.-(mode-10.+1.-fUV.y)/16.)).rgb;
+  diffuseColor.rgb=texture2D(signs,vec2(fUV.x,1.-(mode-10.+1.-fUV.y)/40.)).rgb;
   winColor=diffuseColor.rgb*1.12;
   winLight=windowNight*.64;
  }else if(mode>=6.){
@@ -270,19 +273,7 @@ function styleBuilding(b) {
                   : 4 + Math.floor(rand() * 4);
   let height = b.h || floors * (industrial ? 5 : uni ? 4 : 3.75);
   if (b.type === 'stadium') height = b.name === '창원 NC 파크' ? 17 : 12;
-  if (campus) {
-    height =
-      {
-        본관: 21,
-        중앙도서관: 24,
-        '고운관(인문관)': 28,
-        제1공학관: 27,
-        디자인관: 22,
-        한마미래관: 25,
-        제1한마생활관: 31,
-        제2한마생활관: 34,
-      }[b.name] || height;
-  }
+  const profile = campus && typeof campusProfile === 'function' && campusProfile(b);
   let color = uni
     ? pick(uniColors)
     : apt
@@ -306,10 +297,8 @@ function styleBuilding(b) {
     roof = b.name === '창원 NC 파크' ? 0xb2c8dd : 0xb9cbd2;
     mode = 3;
   }
-  if (campus && b.name === '본관') {
-    color = 0xe4daca;
-    roof = 0xb7bec1;
-    mode = 1;
+  if (profile) {
+    ({ height, color, roof, mode } = profile);
   }
   Object.assign(b, {
     prepared: true,
@@ -328,7 +317,7 @@ function styleBuilding(b) {
     low: ymin - 2,
     high: ymax,
     tri: T.ShapeUtils.triangulateShape(pts, []),
-    floors: Math.max(1, Math.round(height / (uni ? 4 : industrial ? 6 : 3.45))),
+    floors: profile ? profile.floors : Math.max(1, Math.round(height / (uni ? 4 : industrial ? 6 : 3.45))),
     mode,
     industrial,
     uni,
@@ -537,6 +526,9 @@ class Batch {
             10 + ((b.id + i) % 15),
           );
           this.box(tx, base + 2.3, tz, l * 2 + 0.1, 0.3, 1.5, -Math.atan2(az, ax), 0xece3c7);
+          if (b.x > -4110 && b.x < -3580 && b.z > 1800 && b.z < 2480 &&
+              typeof campusShopfront === 'function')
+            campusShopfront(this, b, tx, tz, ax, az, l, base);
         }
       } else this.face(x, z, u, v, t, y, b.color, faceMode, count, b.floors, -(base - t) / 3.5);
     }
@@ -546,6 +538,8 @@ class Batch {
     }
     this.top(p, b.tri, y, b.roof, hi ? 6 : 0);
     if (!hi || short < 5) return;
+    const profile = b.campus && typeof campusProfile === 'function' && campusProfile(b);
+    if (profile && profile.kind !== 'hall') campusEntrance(this, b, profile);
     const c = Math.cos(b.angle),
       s = Math.sin(b.angle);
     const roofBox = (u, v, w, d, h, col, top, mode = 0) => {
@@ -591,9 +585,22 @@ class Batch {
         this.box(x, b.y + level, z, w, h, d, a, shade, top);
       };
       block(0, -12, 21, 25, 2.4, 8, 0xd6d0bd, 0xb3b9b2);
-      for (let i = 0; i < 10; i++)
-        block(0, 12.45 - i * 0.72, -5, 27, 5.38 + i * 0.36, 0.77, 0xbdb4a5, 0xeae4d9);
+      const foot = surface(...at(0, 13)), rise = b.y + 3.65 - foot;
+      hallSteps = { b, foot, rise };
+      const steps = Math.max(10, Math.min(28, Math.ceil(rise / 0.28)));
+      for (let i = 0; i < steps; i++) {
+        const depth = 7.3 / steps;
+        block(0, 13 - (i + 0.5) * depth, foot - b.y - 3, 27,
+          3 + rise * (i + 1) / steps, depth + 0.02, i % 2 ? 0xbdb4a5 : 0xd3cbbc, 0xeae4d9);
+      }
       block(0, 2.7, -4, 30.8, 7.65, 5.95, 0xe6dac4);
+      // Recessed glazed lobby behind the portico.
+      block(0, 0.52, 3.65, 15, 4.6, 0.55, 0x26445e);
+      for (let i = -4; i <= 4; i++) {
+        block(i * 1.85, 0.84, 3.65, 0.12, 4.6, 0.14, 0xdedacc);
+      }
+      block(0, 0.84, 6.95, 15, 0.16, 0.14, 0xdedacc);
+      block(0, 1.33, 8.2, 15.6, 0.34, 2.2, 0xbab5a9);
       block(0, 2.7, 16, 31, 2, 6.5, 0xeee1cb);
       block(0, 2.7, 18, 31.7, 0.6, 6.8, 0xf5eee2);
       for (let i = -2.5; i < 3; i++) {

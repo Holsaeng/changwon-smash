@@ -96,6 +96,7 @@
         <button id="missionHide" title="미션 알림 접기"><i data-icon="x"></i></button>
       </div>
       <div id="minimap">
+        <button id="campusOpen">경남대 탐방</button>
         <button id="mapbtn" title="창원시 전체 지도 (M)">
           <canvas id="mini" width="400" height="300"></canvas>
           <span>전체 지도 <i data-icon="expand"></i></span>
@@ -311,6 +312,27 @@
       <div id="hoverName"></div>
     </div>
     <button id="showHud" hidden title="UI 다시 보기 (H)">UI 보기 (H)</button>
+    <div id="campusTrip" hidden>
+      <button id="campusSwitch"></button><button id="campusEnd">탐방 종료</button>
+      <span id="campusHint"></span>
+    </div>
+    <dialog id="campus" aria-labelledby="campusTitle">
+      <header>
+        <h2 id="campusTitle">경남대 탐방</h2>
+        <button class="close" title="닫기"><i data-icon="x"></i></button>
+      </header>
+      <div class="helpbody">
+        <label for="campusList">건물 찾아보기</label>
+        <select id="campusList"></select>
+        <p id="campusDetail"></p>
+        <button id="campusGo">건물 가까이 보기</button>
+        <label><input id="campusReal" type="checkbox" /> 지도에 기록된 건물만 표시 · 창원 전역</label>
+        <hr />
+        <strong>본관 앞에서 출발</strong>
+        <p>탐방 중에는 공격을 쉬고, 종료하면 원래 시점으로 돌아와요.</p>
+        <div><button id="campusWalk">걸어서 보기</button><button id="campusFly">날아서 보기</button></div>
+      </div>
+    </dialog>
     <dialog id="map" aria-labelledby="mapTitle">
       <header>
         <h2 id="mapTitle">창원시 전체 지도</h2>

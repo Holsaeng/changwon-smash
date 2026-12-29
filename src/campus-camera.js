@@ -1,0 +1,79 @@
+// Keep the exploration lens separate from orbit values used by saved views and tile LOD.
+let campusLens = null;
+
+function campusCameraMode() {
+  return campusLens?.mode ?? 'orbit';
+}
+
+function campusZoomLimit(x, z) {
+  return Math.abs(x + 4095) <= 500 && Math.abs(z - 2164) <= 500 ? 38 : 98;
+}
+
+function setCampusCamera(mode) {
+  if (mode === campusCameraMode() || !['orbit', 'walk', 'fly'].includes(mode)) return;
+  if (mode !== 'orbit' && (inTour() || timeAttack.active)) return;
+  keys.clear();
+  pointers.clear();
+  hover = null;
+  actionHeld = false;
+  world.classList.remove('grabbing');
+  if (mode === 'orbit') {
+    Object.assign(nav, campusLens.returnView);
+    campusLens = null;
+  } else {
+    if (followMode) setFollowMode(false);
+    rotating = false;
+    const returnView = campusLens?.returnView ?? { ...nav };
+    if (!campusLens || mode === 'walk') {
+      // Look straight down the centre line of the main steps from the plaza.
+      Object.assign(nav, { x: -4097.68, z: 2134.85, dist: 155, yaw: 1.4325, pitch: 0.64 });
+    }
+    campusLens = { mode, returnView, tilt: mode === 'walk' ? 0.3 : -0.99, height: mode === 'walk' ? 1.8 : 96 };
+  }
+  Object.assign(cam, nav);
+  document.dispatchEvent(new CustomEvent('campus-camera', { detail: mode }));
+}
+
+function campusLift(dy) {
+  if (campusLens.mode === 'fly') campusLens.height = clamp(campusLens.height + dy, 2, 360);
+}
+
+function campusDrag(dx, dy) {
+  if (pointers.size > 1) return campusLift(-dy * 0.16);
+  nav.yaw -= dx * 0.005;
+  campusLens.tilt = clamp(campusLens.tilt - dy * 0.004, -1.49, 1.49);
+}
+
+function campusMove(dt) {
+  const first = pointers.size === 1 && pointers.values().next().value;
+  const hold = first && clock - first.time >= 0.2 && (!first.moved || first.walking);
+  if (hold) first.walking = true;
+  const forward = Number(!!hold || keys.has('KeyW') || keys.has('ArrowUp')) -
+    Number(keys.has('KeyS') || keys.has('ArrowDown'));
+  const side = Number(keys.has('KeyD') || keys.has('ArrowRight')) -
+    Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+  campusLift((Number(keys.has('KeyE')) - Number(keys.has('KeyQ'))) * dt * 45);
+  if (!forward && !side) return;
+  const walk = campusLens.mode === 'walk';
+  const speed = dt * (walk ? 6 : 52) / Math.hypot(forward, side);
+  const c = Math.cos(nav.yaw), s = Math.sin(nav.yaw);
+  const x = clamp(nav.x + (side * c - forward * s) * speed, -4595, -3595);
+  const z = clamp(nav.z - (side * s + forward * c) * speed, 1664, 2664);
+  if (walk) {
+    let blocked = false;
+    nearby(x, z, 120, (b) => {
+      if (!b.dead && pointIn(x, z, b.poly)) blocked = true;
+    });
+    if (blocked) return;
+  }
+  nav.x = x;
+  nav.z = z;
+}
+
+function campusPose(y) {
+  if (campusLens.mode === 'walk') y = hallWalkHeight(cam.x, cam.z, y);
+  const { tilt, height } = campusLens;
+  const reach = Math.cos(tilt);
+  camera.position.set(cam.x, y + height, cam.z);
+  camera.lookAt(cam.x - reach * Math.sin(cam.yaw), y + height + Math.sin(tilt), cam.z - reach * Math.cos(cam.yaw));
+}

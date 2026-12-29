@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createContext, Script } from 'node:vm';
 
-const scripts = ['targeting', 'fusion', 'records', 'fusion-play', 'play'].map((name) => {
+const scripts = ['targeting', 'fusion', 'records', 'fusion-play', 'play', 'save', 'input'].map((name) => {
   const url = new URL(`../src/${name}.js`, import.meta.url);
   return new Script(readFileSync(url, 'utf8'), { filename: url.pathname });
 });
