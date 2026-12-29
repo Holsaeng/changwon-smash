@@ -597,6 +597,7 @@ function initScene() {
   landmarkProps = typeof createLandmarkProps === 'function' ? createLandmarkProps(scene) : null;
   traffic = new MiniTraffic(scene);
   fx = new CityFX(scene, camera);
+  fx.shardSun = seaUniforms.uSunDir.value;
   fx.clearStreet = () => {
     clearStreet();
     impactLights.clear();
@@ -1130,6 +1131,7 @@ function tick(now) {
   processActions(gameTime);
   if (typeof advanceTrees === 'function') advanceTrees(gameTime);
   fx.update(gameTime);
+  updateRepairFronts(fx);
   updateStreetWave(gameTime);
   if (skyUni.uRainFilm.value) updateRoadReflection(fx.casts.live, skyUni.uFallingLight.value);
   traffic.update(gameTime);

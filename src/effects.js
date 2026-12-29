@@ -1463,6 +1463,7 @@
         y: Number.isFinite(b.y) ? b.y : this.height(b.x, b.z, 0),
         poly: b.poly,
         angle: b.angle,
+        finish: b.finish,
         color: b.color,
         roof: b.roof,
         w: b.w > 0 ? b.w : Math.max(2, maxX - minX),
@@ -1583,6 +1584,7 @@
       }
     }
     restoreBuilding(b) {
+      const building = b;
       b = this.dimensions(b);
       this.clearCollapse(b.x, b.z, 0);
       for (const pool of [this.pieces, this.puffs]) {
@@ -1590,18 +1592,21 @@
         for (let i = 0; i < a.length; i++) if (a[i].bx === b.x && a[i].bz === b.z) a[i].life = 0;
       }
       const p = this.scans.alloc();
+      p.building = building;
+      p.simple = !!this.reducedMotion;
       p.poly = outline(b);
       p.h = b.h;
       p.y = b.y;
       p.t = 0;
-      this.bless(b.x, b.y + b.h, b.z, Math.max(4, Math.min(35, 0.5 * Math.hypot(b.w, b.d))), 5);
+      this.bless(b.x, b.y + b.h, b.z, Math.max(4, Math.min(35, 0.5 * Math.hypot(b.w, b.d))), 5, building);
     }
-    bless(x, y, z, r, n) {
+    bless(x, y, z, r, n, building) {
       for (let i = 0; i < n; i++) {
         const a = rand(0, TAU),
           d = rand(0.1, 1) * r,
           p = this.stars.alloc();
         p.plus = true;
+        p.building = building;
         p.petal = false;
         p.t = -rand(0, 0.25);
         p.life = rand(0.39, 0.89);
@@ -1697,7 +1702,7 @@
       const budget = dense ? 7 : crowded ? 12 : live < 700 ? 36 : live < 1600 ? 17 : 8;
       const wall = color(b.color ?? 0xdbcdbb),
         roof = color(b.roof ?? 0x96a9ad);
-      startCollapse(this, b, x, z, wall, roof);
+      startCollapse(this, b, x, z, wall, roof, tool);
       const h = Math.max(1, b.h),
         big = tool === 'meteor' || tool === 'singularity',
         wind = tool === 'vortex';
@@ -1717,6 +1722,9 @@
       const piece = (mesh, px, py, pz, w, height, d, angle, tint) => {
         const p = this.pieces.alloc(limit);
         p.mesh = mesh;
+        p.finish = b.finish;
+        p.glintOff = false;
+        p.strike = tool;
         p.x = px;
         p.y = py;
         p.z = pz;
@@ -1739,6 +1747,7 @@
         p.floor = b.y;
         p.g = 106 + 1.28 * h;
         p.c = (p.c || new T.Color()).copy(tint).multiplyScalar(rand(0.82, 1.08));
+        if (mesh === this.panels && b.finish === 'glass') p.c.lerp(ice, 0.32);
         const dir = Math.atan2(pz - b.z, px - b.x) + rand(-0.52, 0.52);
         const v = kick * rand(0.44, 1.23);
         if (sing) {
@@ -2104,11 +2113,59 @@
           }
         }
       }
-      matrix.setPosition(p.x, p.y, p.z);
-      p.mesh.push(p.c);
+      // Only shape the rendered piece after bounce tests. Changing the physical
+      // hull would shift contacts and the game's shared random sequence.
+      const panel = p.mesh === this.panels, roof = p.mesh === this.roofs;
+      const glass = panel && p.finish === 'glass';
+      let px = p.x, py = p.y, pz = p.z;
+      let tint = p.c;
+      if ((panel || roof) && p.finish && p.finish !== 'plain') {
+        if (this.slowFrames >= 3 || this.reducedMotion || this.limitDetails) p.glintOff = true;
+        if (glass) {
+          const split = smooth(p.t / 0.19);
+          matrix.scale(scale.set(1 - split * 0.32, 1 - split * 0.16, 0.18));
+          // A short specular sweep on the rotating front or back face.
+          if (this.shardSun && this.camera && !p.glintOff && !p.sleep && p.t < 0.36) {
+            aim.copy(this.camera.position).sub(p).normalize().add(this.shardSun).normalize();
+            const facing = Math.abs(axis.set(e[8], e[9], e[10]).normalize().dot(aim));
+            const shine = smooth((facing - 0.91) / 0.09) * (1 - p.t / 0.36);
+            tint = shade.copy(p.c).lerp(white, shine).multiplyScalar(1 + 1.5 * shine);
+          }
+        } else if (panel && p.finish === 'concrete') {
+          // Flat exposed floor edges break up otherwise uniform wall rectangles.
+          if (p.wx < 0) matrix.scale(scale.set(1, 1 - 0.69 * smooth(p.t / 0.32), 1));
+        } else if (roof && p.finish === 'tile') {
+          const chip = 1 - 0.54 * smooth(p.t / 0.23);
+          matrix.scale(scale.set(chip, 0.62, chip));
+        } else if (roof && p.finish === 'metal') {
+          matrix.scale(scale.set(1, 0.22, 1));
+        }
+        if (!p.sleep && !p.hits && !this.reducedMotion && !this.limitDetails && p.t < 0.68) {
+          const lift = p.t * (1 - p.t / 0.68) * 5.88;
+          if (roof && p.finish === 'metal') py += 3.4 * lift;
+          if (glass || roof) {
+            if (p.wind || p.strike === 'singularity') py += 4 * lift;
+            else if (p.strike === 'meteor' || p.strike === 'smash') {
+              px += p.vx * lift * 0.13;
+              pz += p.vz * lift * 0.13;
+            }
+          }
+          // Redirect existing airborne debris toward the newest combo only.
+          for (let i = this.fusions.live.length - 1; i >= 0; i--) {
+            const f = this.fusions.live[i], dx = f.x - px, dz = f.z - pz;
+            if (f.dimmed || dx * dx + dz * dz > f.r * f.r) continue;
+            const bend = lift * smooth(f.t / 0.16) * (f.id === 'collapse' ? 0.17 : -0.075);
+            px += dx * bend;
+            pz += dz * bend;
+            break;
+          }
+        }
+      }
+      matrix.setPosition(px, py, pz);
+      p.mesh.push(tint);
       // A brief sky reflection as a glazed panel tumbles. Only the upper
       // corner catches light; use the existing additive batch, no new shards.
-      if (p.mesh === this.panels && p.t < 0.34 && p.wx > 2.3 && !this.reducedMotion &&
+      if (panel && (!p.finish || p.finish === 'plain') && p.t < 0.34 && p.wx > 2.3 && !this.reducedMotion &&
           !p.sleep && this.mobileLoad < 0.7) {
         const glint = sat(1 - Math.abs(Math.abs(e[9]) - 0.42) * 10);
         const size = Math.min(p.sx, p.sy, 8) * glint * (1 - p.t / 0.34);
@@ -2124,11 +2181,12 @@
       if (above < 17 && (!this.limitDetails || p.sx > 3 || p.sy > 4)) {
         const w = Math.min(25, 2 + Math.abs(e[0]) + Math.abs(e[4]) + Math.abs(e[8]));
         const d = Math.min(25, 2 + Math.abs(e[2]) + Math.abs(e[6]) + Math.abs(e[10]));
-        this.shadows.add(p.x, p.floor + 0.19, p.z, w, d, 1, shadow, 0.27 * k * sat(1 - above / 17));
+        this.shadows.add(px, p.floor + 0.19, pz, w, d, 1, shadow, 0.27 * k * sat(1 - above / 17));
       }
       return true;
     }
     drawStar(p) {
+      if (p.plus && p.building?.dead) return false;
       if (p.t >= p.life) {
         p.petal = false;
         return false;
@@ -2228,6 +2286,7 @@
       return true;
     }
     drawScan(p) {
+      if (p.building?.dead) return false;
       const u = p.t / 0.71;
       if (u >= 1) return false;
       const a = p.poly,

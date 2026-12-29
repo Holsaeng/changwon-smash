@@ -134,29 +134,75 @@ const facadeShader = `
   }
  }
 `;
+// Facade modes occupy 0..24 in exact 1/1024 steps. Tag two contiguous
+// building ranges during a scan without an additional city-wide attribute.
+const repairFronts = { value: [0, 0] }, repairTags = [null, null];
+function updateRepairFronts(fx) {
+  const eye = fx.camera.position;
+  let first, second, near = Infinity, next = Infinity;
+  for (const scan of fx.scans.live) {
+    const b = scan.building;
+    scan.simple ||= fx.reducedMotion || fx.slowFrames >= 10;
+    if (scan.simple || !b?.t?.blocks || b.dead || scan.t >= 0.6) continue;
+    const d = (b.x - eye.x) ** 2 + (b.z - eye.z) ** 2;
+    if (d < near) {
+      second = first; next = near;
+      first = scan; near = d;
+    } else if (d < next) {
+      second = scan; next = d;
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    const scan = i ? second : first;
+    const b = scan?.building;
+    const attr = b?.t.blocks.geometry.attributes.facade;
+    const old = repairTags[i], offset = 32 * (i + 1);
+    if (old && (old.attr !== attr || old.first !== b?.first)) {
+      for (let j = old.first; j < old.end; j++) old.attr.array[3 * j + 2] -= offset;
+      markChanged(old.attr, old.first * 3, old.end * 3);
+      repairTags[i] = null;
+    }
+    if (!attr) continue;
+    if (!repairTags[i]) {
+      for (let j = b.first; j < b.end; j++) attr.array[3 * j + 2] += offset;
+      markChanged(attr, 3 * b.first, 3 * b.end);
+      repairTags[i] = { attr, first: b.first, end: b.end };
+    }
+    repairFronts.value[i] = b.y - 1 + (b.h + 4) * scan.t / 0.6;
+  }
+}
 function makeFacade() {
   const signs = shopSigns();
   const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.FrontSide });
   mat.onBeforeCompile = (s) => {
     s.uniforms.windowNight = windowNight;
+    s.uniforms.repairFronts = repairFronts;
     s.uniforms.signs = { value: signs };
     s.vertexShader =
-      'attribute vec3 facade; varying vec3 fUV; uniform float uSunset; uniform vec3 uDiskDirection;\n' +
+      'attribute vec3 facade; varying vec3 fUV; varying float repairGap; uniform vec2 repairFronts; uniform float uSunset; uniform vec3 uDiskDirection;\n' +
       s.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         fUV=facade;
+        repairGap=-10.;
+        if(facade.z>=32.){
+          fUV.z=mod(facade.z,32.);
+          repairGap=position.y-(facade.z>=64.?repairFronts.y:repairFronts.x);
+        }
         vColor.rgb*=mix(.94,1.12,max(0.,normal.y));
         float facing=max(0.,dot(normal,uDiskDirection));
         vColor.rgb+=vColor.rgb*vec3(.34,.065,-.14)*uSunset*facing;
       `);
     s.fragmentShader =
-      'varying vec3 fUV;uniform float windowNight;uniform sampler2D signs;\n' +
+      'varying vec3 fUV;varying float repairGap;uniform float windowNight;uniform sampler2D signs;\n' +
       s.fragmentShader
         .replace('#include <color_fragment>', facadeShader)
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-           totalEmissiveRadiance+=winColor*winLight;
+           float repaired=1.-smoothstep(-.6,.6,repairGap);
+           diffuseColor.rgb*=mix(.43,1.,repaired);
+           totalEmissiveRadiance+=winColor*winLight*repaired;
+           totalEmissiveRadiance+=vec3(.25,.85,.73)*(1.-smoothstep(.0,.65,abs(repairGap)))*(1.-windowNight);
            if(uStreetFront.z>0.){
              vec2 worldXZ=cameraPosition.xz-(vViewPosition*mat3(viewMatrix)).xz;
              totalEmissiveRadiance+=uStreetLight.rgb*streetGlass*streetReflection(worldXZ);
@@ -276,6 +322,9 @@ function styleBuilding(b) {
     color,
     roof,
     hip,
+    // Share the generated appearance with temporary collapse and persistent rubble.
+    finish: hip ? 'tile' : industrial ? 'metal' : store && mode === 3 ? 'glass' :
+      apt || uni || store || height >= 18 ? 'concrete' : 'plain',
     low: ymin - 2,
     high: ymax,
     tri: T.ShapeUtils.triangulateShape(pts, []),
@@ -289,6 +338,20 @@ function styleBuilding(b) {
   });
   return b;
 }
+// Radius of a safe disk around an interior point. Checking only the fragment's
+// corners would let beams span a courtyard or a notch in a concave footprint.
+function rubbleClearance(x, z, poly) {
+  if (!pointIn(x, z, poly)) return 0;
+  let min2 = Infinity;
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const dx = poly[i] - poly[j], dz = poly[i + 1] - poly[j + 1];
+    const px = x - poly[j], pz = z - poly[j + 1];
+    const t = Math.min(1, Math.max(0, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)));
+    min2 = Math.min(min2, (px - t * dx) ** 2 + (pz - t * dz) ** 2);
+  }
+  return Math.sqrt(min2);
+}
+
 class Batch {
   constructor() {
     this.pos = [];
@@ -550,23 +613,50 @@ class Batch {
   }
   wreck(b, hi) {
     const rand = rng(b.id * 23);
-    this.top(b.poly, b.tri, b.y + 0.15, 0x796e69, hi ? 6 : 0);
-    const n = Math.min(hi ? 26 : 5, Math.round((b.w * b.d) / 28) + 4);
+    const glass = b.finish === 'glass', metal = b.finish === 'metal', tile = b.finish === 'tile';
+    const slab = b.finish === 'concrete';
+    this.top(b.poly, b.tri, b.y + 0.15, glass || metal ? 0x5a6064 : 0x796e69, 6);
+    const angle = b.angle || 0, cos = Math.cos(angle), sin = Math.sin(angle);
+    // Both LODs emit the same five major pieces before adding near-only chips.
+    const n = hi ? Math.min(14, 6 + Math.round(b.w * b.d / 34)) : 5;
     for (let i = 0; i < n; i++) {
-      const w = 0.9 + rand() * (hi ? 3.2 : 4.5),
-        x = b.x + (rand() - 0.5) * b.radius * 1.8,
-        z = b.z + (rand() - 0.5) * b.radius * 1.8;
-      if (!pointIn(x, z, b.poly)) continue;
+      const main = i < 5;
+      const u = i ? (i === 1 ? -1 : i === 2 ? 1 : rand() * 2 - 1) * b.w * (i < 3 ? .24 : .46) : 0;
+      const v = i ? (rand() - .5) * b.d * (i < 3 ? .44 : .92) : 0;
+      const x = b.x + u * cos + v * sin, z = b.z - u * sin + v * cos;
+      const clearance = rubbleClearance(x, z, b.poly);
+      if (clearance < .43) continue;
+      const span = Math.min(clearance * 1.55, main ? 4 + rand() * 7 : .65 + rand() * 1.7);
+      const frame = glass && i < 2;
+      const depth = span * (main ? frame ? .47 : metal ? .62 : tile ? .35 : .55 : .68);
+      const yaw = angle + (rand() - .5) * (main ? 1.45 : tau);
+      const h = main ? Math.min(span * .25, slab ? .85 : metal || tile ? .28 : .48) : .32;
+      const base = Math.max(b.y + .17, surface(x, z));
       const first = this.pos.length,
-        base = Math.max(b.y, surface(x, z));
-      const tint = i % 3 === 0 ? b.color : i % 3 === 1 ? b.roof : 0x726967;
-      this.box(x, base, z, w, rand() * 1.24 + 0.46, w * (0.41 + rand() * 0.74), rand() * tau, 0x857b74, tint);
-      if (!hi) continue;
-      // Tilt fragments towards the ground, keeping them in the tile's one batch.
-      const sx = (rand() - 0.5) * 0.96,
-        sz = (rand() - 0.5) * 0.96;
+        c = Math.cos(yaw), s = Math.sin(yaw);
+      if (frame) {
+        // Two rails with one surviving mullion; use the same opaque tile batch.
+        const bar = span * .06;
+        for (const side of [-1, 1]) {
+          const offset = side * (depth - bar) * .5;
+          this.box(x + s * offset, base, z + c * offset, span, bar, bar, yaw, 0x253643, 0x7195a7);
+        }
+        this.box(x, base, z, bar, bar, depth - 2 * bar, yaw, 0x253643, 0x7195a7);
+      } else if (metal && main) {
+        for (const side of [-1, 1]) {
+          const offset = side * span * .25;
+          this.box(x + c * offset, base, z - s * offset, span * .5, h, depth, yaw, 0x54656c, b.roof, 7);
+        }
+      } else {
+        const tint = glass ? 0x749eaf : metal || tile ? b.roof : i % 2 ? b.color : 0xa89d95;
+        this.box(x, base, z, span, h, depth, yaw, metal ? 0x54656c : 0x655d59, tint,
+          tile || metal ? 7 : slab ? 6 : 0);
+      }
+      // Shear from the resting edge; keep every corner above the foundation.
+      const slope = (rand() < .5 ? -1 : 1) * (frame ? .48 : metal ? .32 : .12 + rand() * .21);
       for (let k = first; k < this.pos.length; k += 3) {
-        this.pos[k + 1] += (this.pos[k] - x) * sx + (this.pos[k + 2] - z) * sz;
+        const along = (this.pos[k] - x) * c - (this.pos[k + 2] - z) * s;
+        this.pos[k + 1] += (metal && main ? Math.abs(along) : span * .5 + Math.sign(slope) * along) * Math.abs(slope);
       }
     }
   }
