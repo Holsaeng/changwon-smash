@@ -72,8 +72,11 @@ const facadeShader = `
  float winLight=0.;
  vec3 winColor=vec3(1.,.64,.22);
  if(mode>=1. && mode<=4.){
-  // The fractional part of the mode breaks up repeated patterns between blocks.
-  vec2 tile=mod(floor(fUV.xy)+floor(.5+128.*(fUV.z-mode)),vec2(40.));
+  // High bits select the original pane pattern. Low bits are stable across all
+  // walls and LODs of a building, so the same block keeps its light temperature.
+  float seed=floor(.5+1024.*(fUV.z-mode));
+  float cool=mod(seed,8.)/7.;
+  vec2 tile=mod(floor(fUV.xy)+floor(seed*.125),vec2(40.));
   float a=fract(sin(dot(tile,vec2(40.321,18.545)))*513.7);
   float b=fract(sin(dot(tile,vec2(17.131,63.719)))*291.3);
   vec2 width=mode==1.?vec2(.31,.295):(mode==2.?vec2(.42,.30):(mode==3.?vec2(.462,.436):vec2(.374,.35)));
@@ -93,7 +96,7 @@ const facadeShader = `
   }
   // Recess shadow above the glass, bright sill and a darker first storey.
   pane*=1.-.43*smoothstep(.64,.87,u.y)*nearDetail;
-  float shade=mix(.67,1.,smoothstep(0.,1.6,fUV.y));
+  float shade=mix(.52,1.,smoothstep(0.,1.8,fUV.y));
   vec3 wall=diffuseColor.rgb*shade;
   float rim=1.-smoothstep(.016,.041+aa,abs(frame-.025));
   wall*=1.+rim*nearDetail*(u.y-.57);
@@ -101,7 +104,10 @@ const facadeShader = `
   diffuseColor.rgb=mix(wall,pane,mix(width.x*width.y*4.,mask,lod));
   float office=mode==3.?.18:0.;
   winColor=b<(.54-office)?vec3(1.,.62,.18):(b<(.84-office*.5)?vec3(1.,.92,.72):vec3(.48,.83,1.));
-  winLight=(a>.49?(.56+.54*a):0.)*mix(.34,mask,lod)*windowNight;
+  vec3 lamps=mix(vec3(1.,.52,.16),vec3(.48,.77,1.),cool);
+  winColor=mix(lamps,winColor,.66*lod);
+  // Average undersampled panes before they can flicker at distant zoom.
+  winLight=mix(.17,(a>.49?(.56+.54*a):0.)*mask,lod)*windowNight;
  }else if(mode>=10.){
   diffuseColor.rgb=texture2D(signs,vec2(fUV.x,1.-(mode-10.+1.-fUV.y)/16.)).rgb;
   winColor=diffuseColor.rgb*1.12;
@@ -132,8 +138,14 @@ function makeFacade() {
     s.uniforms.windowNight = windowNight;
     s.uniforms.signs = { value: signs };
     s.vertexShader =
-      'attribute vec3 facade; varying vec3 fUV;\n' +
-      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nfUV=facade;');
+      'attribute vec3 facade; varying vec3 fUV; uniform float uSunset; uniform vec3 uDiskDirection;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        fUV=facade;
+        vColor.rgb*=mix(.94,1.12,max(0.,normal.y));
+        float facing=max(0.,dot(normal,uDiskDirection));
+        vColor.rgb+=vColor.rgb*vec3(.34,.065,-.14)*uSunset*facing;
+      `);
     s.fragmentShader =
       'varying vec3 fUV;uniform float windowNight;uniform sampler2D signs;\n' +
       s.fragmentShader
@@ -425,7 +437,8 @@ class Batch {
       let t = b.low,
         base = b.y + 0.55;
       let faceMode =
-        w < 1.9 || (b.industrial && w < 8) || (b.apt && w < 8) ? 0 : b.mode + ((b.id + i) % 40) / 128;
+        w < 1.9 || (b.industrial && w < 8) || (b.apt && w < 8)
+          ? 0 : b.mode + ((b.id + i) % 40) / 128 + ((b.id * 5) & 7) / 1024;
       if (hi && b.w > 5) {
         this.face(x, z, u, v, t, base, b.uni ? 0x9f8c81 : 0x98a2a7);
         this.face(x, z, u, v, base, y - 0.48, b.color, faceMode, count, b.floors);

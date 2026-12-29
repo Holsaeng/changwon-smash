@@ -11,7 +11,11 @@ const combinations = ['firestorm', 'collapse', 'collision', 'fracture'];
 
 // Run the same closure as the browser against real Three geometry and materials.
 function world(reduced = false, distance = 650) {
-  const g = createContext({ innerHeight: 700, matchMedia: () => ({ matches: reduced }) });
+  const g = createContext({
+    innerHeight: 700,
+    matchMedia: () => ({ matches: reduced }),
+    BOLT_TIMING: { strike: 0.12, step: 0.055 },
+  });
   three.runInContext(g);
   effects.runInContext(g);
   const camera = new g.THREE.PerspectiveCamera(38, 1.6, 1, 6000);
@@ -97,6 +101,28 @@ test('rapid combinations leave the active boss and cast slots intact', () => {
   assert.equal(fx.fusions.live.length, 0);
 });
 
+test('bolt afterglow drains toward branch tips without duplicating impact callbacks', () => {
+  const targets = [{ x: 0, y: 15, z: 0 }, { x: 40, y: 17, z: 4 }, { x: 56, y: 22, z: 8 }];
+  for (const reduced of [false, true]) {
+    const fx = world(reduced);
+    const impacts = [];
+    fx.onImpact = (id) => impacts.push(id);
+    fx.cast('bolt', 0, 15, 0, 165, targets);
+    const path = fx.casts.live[0].forks[0].path;
+    if (!reduced) {
+      fx.arcRibbon(path, 1, 1, { r: 1, g: 1, b: 1 }, 1, 1);
+      assert.equal(fx.strips.rgb.getW(2), 0);
+      assert.ok(fx.strips.rgb.getW(fx.strips.n - 3) > 0.8);
+    }
+    for (let i = 0; i < 25; i++) {
+      fx.update(0.04);
+      checkGeometry(fx);
+    }
+    assert.deepEqual(impacts, ['bolt', 'bolt_end']);
+    assert.equal(fx.casts.live.length, 0);
+  }
+});
+
 test('repair success comes only from confirmed gameplay and respects sound settings', () => {
   const fx = world();
   const notes = [];
@@ -133,5 +159,47 @@ test('crowded mobile impacts retain roof geometry and active tools while boundin
   assert.equal(fx.fusions.live.length, 1);
   checkGeometry(fx);
   for (let i = 0; i < 16; i++) fx.update(0.1);
+  checkGeometry(fx);
+});
+
+test('meteor lands at 480 ms and produces a ripple instead of scorch or fire on water', () => {
+  for (const x of [0, -120]) {
+    const fx = world();
+    let impacts = 0;
+    fx.onImpact = () => impacts++;
+    fx.cast('meteor', x, fx.ground(x), 0, 115);
+    for (let i = 0; i < 4; i++) fx.update(0.1);
+    assert.equal(impacts, 0);
+    assert.ok(fx.shadows.mesh.count >= 3);
+    fx.update(0.08);
+    assert.equal(impacts, 1);
+    assert.equal(fx.decals.live.length, x === 0 ? 1 : 0);
+    assert.equal(fx.casts.live.some((c) => c.tool === 'ripple'), x !== 0);
+    fx.update(0.06);
+    checkGeometry(fx);
+    assert.equal(impacts, 1);
+    if (x !== 0) assert.equal(fx.rocks.mesh.count, 0);
+  }
+});
+
+test('nearby strikes reheat one mark and repair only removes marks in range', () => {
+  const fx = world();
+  for (let i = 0; i < 40; i++) fx.addDecal(i % 3, 0, 20);
+  fx.addDecal(120, 0, 25);
+  assert.equal(fx.decals.live.length, 2);
+  fx.cast('restore', 0, 10, 0, 50);
+  fx.update(0.04);
+  assert.equal(fx.decals.live.length, 1);
+  assert.equal(fx.decals.live[0].x, 120);
+});
+
+test('tree fragments start above high terrain, with distinct leaf and twig profiles', () => {
+  const fx = world();
+  fx.ground = () => 120;
+  fx.spawnTreeDebris(2, 132, 3, 0x5eb66a, 0, 0);
+  const [leaf, , twig] = fx.pieces.live;
+  assert.ok(twig.y > 120 && twig.y < 132);
+  assert.ok(leaf.sy < leaf.sx && twig.sy > twig.sx && leaf.g < twig.g);
+  fx.update(0.05);
   checkGeometry(fx);
 });

@@ -72,6 +72,16 @@ function drawSmashAccent(fx, c) {
     (2 * fx.camera.position.distanceTo(c)) /
     ((globalThis.innerHeight || 800) * fx.camera.projectionMatrix.elements[5]);
   const size = clamp(c.r * 1.2, unit * 33, unit * 95);
+  // Separate the low rolling dust from the upward shards. Skip secondary
+  // sprites when several casts overlap on a touch renderer.
+  const dust = fx.mobileLoad > 0.74 ? 0 : fx.mobileLoad ? 3 : 5;
+  for (let i = 0; i < dust; i++) {
+    const a = c.seed + (i * TAU) / dust;
+    const d = size * (0.22 + 0.95 * easeOut(k));
+    const w = size * (0.44 + 0.56 * k);
+    fx.puffMesh.add(c.x + Math.cos(a) * d, c.y + w * 0.23, c.z + Math.sin(a) * d,
+      w * 1.4, w * 0.72, 1, fx.smokeColor, fade * 0.63);
+  }
   // Two staggered fans: short lateral shards, then long rising punches.
   for (let i = 0; i < 10; i++) {
     const a = c.seed + (i * TAU) / 10;

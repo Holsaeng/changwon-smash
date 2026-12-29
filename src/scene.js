@@ -306,6 +306,9 @@ function makeSkyDome() {
     uCloudMap: { value: makeCloudMap() },
     uSkyWind: { value: new T.Vector2() },
     uCloudShade: { value: 0 },
+    uSunset: { value: 0 },
+    uRainFilm: { value: 0 },
+    uFallingLight: { value: new T.Vector4(0, 0, 0, 0) },
     uTime: { value: 0 },
   };
   const mat = new T.ShaderMaterial({
@@ -407,7 +410,7 @@ function updateFlashes(dt) {
     lightningTimer -= dt;
     if (lightningTimer <= 0) {
       lightningTimer = 7 + Math.random() * 9;
-      lightningFlash = 1;
+      lightningFlash = fx?.reducedMotion ? 0 : 0.55;
     }
     if (lightningFlash > 0) {
       lightningFlash = Math.max(0, lightningFlash - dt * 4.5);
@@ -461,6 +464,8 @@ function applyAtmosphere(mode) {
     skyUni.uSunColor.value.setHex(p.sunGlow);
     skyUni.uDiskDirection.value.set(sunOffset.x, sunOffset.y, sunOffset.z).normalize();
     skyUni.uStars.value = p.stars;
+    skyUni.uSunset.value = mode === 'sunset' ? 1 : 0;
+    skyUni.uRainFilm.value = mode === 'rain' ? 1 : 0;
   }
   if (typeof seaMat !== 'undefined' && seaMat) seaMat.color.setHex(p.sea);
   if (typeof seaUniforms !== 'undefined' && seaUniforms) {
@@ -539,10 +544,11 @@ function initScene() {
       // Keep light on the struck block. Cap camera kicks during overlapping chains.
       if (clock - lastBoltKick > 0.28) {
         lastBoltKick = clock;
-        if (shake) addTrauma(first ? 0.61 : 0.37, first ? 0.032 : 0, first ? 1.9 : 0.95);
+        if (shake && !fx.reducedMotion) addTrauma(first ? 0.61 : 0.37, first ? 0.032 : 0, first ? 1.9 : 0.95);
         if (first) vibrateImpact('bolt');
       }
-      flashLight(x, y + 27, z, first ? 0xb9eaff : 0xc8a6ff, first ? 4100 : 2600, 155, first ? 0.38 : 0.32);
+      const strength = (first ? 4100 : 2600) * (fx.reducedMotion ? 0.36 : 1);
+      flashLight(x, y + 27, z, first ? 0xb9eaff : 0xc8a6ff, strength, 155, first ? 0.38 : 0.32);
       return;
     }
     // One impulse per impact, independent of building density. Rapid taps
@@ -568,7 +574,7 @@ function initScene() {
         pulse(0xffcc51, 18, 2100, 0.23, r > 30 ? 0.55 : 0.4, 0.012, r > 30 ? 1.25 : 0.75);
         break;
       case 'meteor':
-        pulse(0xff842a, 32, 6400, 0.48, 0.91, 0.045, 3.1);
+        pulse(fx.isWater(x, z) ? 0x82ddff : 0xff842a, 32, 6400, 0.16, 0.91, 0.045, 3.1);
         break;
       case 'quake':
         pulse(0xffa838, 21, 3600, 0.44, 0.78, 0.028, 1.75);
@@ -1038,6 +1044,7 @@ function tick(now) {
   processActions(gameTime);
   if (typeof advanceTrees === 'function') advanceTrees(gameTime);
   fx.update(gameTime);
+  if (skyUni.uRainFilm.value) updateRoadReflection(fx.casts.live, skyUni.uFallingLight.value);
   traffic.update(gameTime);
   if (
     fx &&

@@ -1139,15 +1139,38 @@
     addDecal(x, z, r, mode = 0) {
       const y = this.height(x, z, 0);
       if (y <= 0.32) return;
+      // Reheat a nearby burn instead of stacking nearly opaque black layers.
+      // Scan newest first so repeated taps on one block usually cost one check.
+      r = clamp(r, 4, 180);
+      const marks = this.decals.live;
+      for (let i = marks.length - 1; i >= 0; i--) {
+        const d = marks[i];
+        const overlap = Math.max(r, d.r) * 0.41;
+        if (d.t >= d.life || (d.x - x) ** 2 + (d.z - z) ** 2 > overlap * overlap) continue;
+        if (r >= d.r) {
+          d.x = x;
+          d.z = z;
+          d.y = y + 0.24;
+          d.r = r;
+          d.mode = mode;
+        }
+        d.t = Math.min(d.t, 0.15);
+        d.life = 25;
+        return;
+      }
       const p = this.decals.alloc();
       p.x = x;
       p.y = y + 0.24;
       p.z = z;
-      p.r = Math.max(4, Math.min(180, r));
+      p.r = r;
       p.mode = mode;
       p.rot = rand(0, 1);
       p.t = 0;
       p.life = rand(22, 28);
+    }
+    clearScorch(x, z, r) {
+      for (const d of this.decals.live)
+        if ((d.x - x) ** 2 + (d.z - z) ** 2 <= r * r) d.life = 0;
     }
     splash(x, z, r) {
       const n = Math.min(44, Math.max(14, Math.round(r * 0.45)));
@@ -1196,19 +1219,20 @@
     spawnTreeDebris(x, y, z, col, ox, oz) {
       const away = Math.atan2(z - oz, x - ox);
       const leafCol = color(col ?? 0x5eb66a);
+      const ground = this.height(x, z, 0);
       const limit = this.debrisLimit();
       for (let i = this.pieces.live.length > limit * 0.7 && this.mobileLoad ? 1 : 0; i < 3; i++) {
         const p = this.pieces.alloc(limit);
         const isTrunk = i === 2;
         p.mesh = this.cubes;
         p.x = x + rand(-1.2, 1.2);
-        p.y = isTrunk ? y * 0.65 : y + rand(0, 2.5);
+        p.y = isTrunk ? ground + (y - ground) * 0.65 : y + rand(0, 2.5);
         p.z = z + rand(-1.2, 1.2);
         p.bx = x;
         p.bz = z;
-        p.sx = isTrunk ? 0.65 : rand(1.4, 2.6);
-        p.sy = isTrunk ? rand(2.4, 4.2) : rand(1.3, 2.3);
-        p.sz = isTrunk ? 0.65 : rand(1.4, 2.6);
+        p.sx = isTrunk ? 0.48 : rand(1.7, 2.9);
+        p.sy = isTrunk ? rand(3.2, 5.1) : rand(0.17, 0.34);
+        p.sz = isTrunk ? 0.48 : rand(1, 1.75);
         p.rx = rand(0, TAU);
         p.ry = rand(0, TAU);
         p.rz = rand(0, TAU);
@@ -1220,14 +1244,14 @@
         p.hits = 0;
         p.probe = 0;
         p.shrink = 1;
-        p.floor = this.height(x, z, 0);
-        p.g = 88;
+        p.floor = ground;
+        p.g = isTrunk ? 88 : 43;
         p.c = (p.c || new T.Color()).copy(isTrunk ? bark : leafCol).multiplyScalar(rand(0.85, 1.12));
         const a = away + rand(-0.65, 0.65),
           spd = rand(12, 34);
         p.vx = Math.cos(a) * spd;
         p.vz = Math.sin(a) * spd;
-        p.vy = rand(14, 32);
+        p.vy = isTrunk ? rand(14, 32) : rand(8, 18);
         p.wind = false;
         p.life = rand(1.9, 3.2);
       }
@@ -1501,9 +1525,7 @@
       } else if (tool === 'restore') {
         this.bless(x, y, z, r, 27);
         this.onImpact?.('restore', x, y, z, r);
-        const r2 = r * r;
-        for (const d of this.decals.live)
-          if ((d.x - x) ** 2 + (d.z - z) ** 2 <= r2) d.life = Math.min(d.life, d.t + 0.6);
+        this.clearScorch(x, z, r);
       } else if (tool === 'vortex') {
         if (this.onImpact) this.onImpact('vortex', x, y, z, r);
       } else if (tool === 'quake') {
@@ -1644,6 +1666,10 @@
         bolt = tool === 'bolt';
       const kick = big ? 25 : quake ? 17 : laser ? 20 : bolt ? 23 : 11,
         away = Math.atan2(b.z - z, b.x - x);
+      // Give heavy wall slabs a shared outward impulse. At the epicentre
+      // retain radial motion instead of biasing all pieces towards +X.
+      const impulse = kick * Math.min(1, Math.hypot(b.x - x, b.z - z) / scaleB);
+      const outwardX = Math.cos(away) * impulse, outwardZ = Math.sin(away) * impulse;
       const cast = wind && this.casts.live.find((c) => c.x === x && c.z === z && c.tool === 'vortex');
       const r = cast ? cast.r : 165;
       let spent = 0;
@@ -1685,8 +1711,9 @@
           p.vy = kick * rand(0.26, 1.62);
           p.c.lerp(ion, 0.18);
         } else {
-          p.vx = Math.cos(away) * kick * 0.43 + Math.cos(dir) * v;
-          p.vz = Math.sin(away) * kick * 0.43 + Math.sin(dir) * v;
+          const weight = mesh === this.panels ? 0.94 : 0.61;
+          p.vx = outwardX * weight + Math.cos(dir) * v;
+          p.vz = outwardZ * weight + Math.sin(dir) * v;
           p.vy = kick * rand(quake ? 0.35 : -0.2, big || laser ? 1.85 : quake ? 1.55 : 1.25);
         }
         p.wind = wind;
@@ -1831,11 +1858,11 @@
           b.x + Math.cos(a) * scaleB * 0.37,
           b.y + scaleB * 0.1,
           b.z + Math.sin(a) * scaleB * 0.37,
-          v * Math.cos(a),
+          v * Math.cos(a) + outwardX * (wind || sing ? 0 : 0.33),
           rand(4, 11),
-          v * Math.sin(a),
+          v * Math.sin(a) + outwardZ * (wind || sing ? 0 : 0.33),
           scaleB * rand(0.56, 1.16) + 5,
-          rand(0.62, 1.34),
+          rand(0.62, 1.18),
           i % 3 ? puffCol : cream,
           b.x,
           b.z,
@@ -2036,6 +2063,20 @@
       }
       matrix.setPosition(p.x, p.y, p.z);
       p.mesh.push(p.c);
+      // A brief sky reflection as a glazed panel tumbles. Only the upper
+      // corner catches light; use the existing additive batch, no new shards.
+      if (p.mesh === this.panels && p.t < 0.34 && p.wx > 2.3 && !this.reducedMotion &&
+          !p.sleep && this.mobileLoad < 0.7) {
+        const glint = sat(1 - Math.abs(Math.abs(e[9]) - 0.42) * 10);
+        const size = Math.min(p.sx, p.sy, 8) * glint * (1 - p.t / 0.34);
+        if (size > 0.15) {
+          const gx = p.x + (e[0] + e[4]) * 0.49;
+          const gy = p.y + (e[1] + e[5]) * 0.49;
+          const gz = p.z + (e[2] + e[6]) * 0.49;
+          this.flares.add(gx, gy, gz, size * 0.18, size, size * 0.18, ice);
+          this.flares.add(gx, gy, gz, size * 0.65, size * 0.13, size * 0.65, white);
+        }
+      }
       const above = p.y - p.floor;
       if (above < 17) {
         const w = Math.min(25, 2 + Math.abs(e[0]) + Math.abs(e[4]) + Math.abs(e[8]));
@@ -2145,6 +2186,10 @@
         a = 1 - smooth(u);
       if (u >= 1) return;
       const warm = tint || (big ? flame : gold);
+      if (t < 0.08 && !this.reducedMotion) {
+        const flash = 1 - smooth(t / 0.08);
+        this.puffMesh.add(x, y + 0.12 * r, z, r * 1.25, r * 0.65, 1, cream, flash * 0.9);
+      }
       this.strips.ring(x, y, z, size, size * 0.22, warm, 0.94 * a, 0, TAU, r * 0.086);
       this.strips.ring(x, y + 0.3, z, size * 0.95, size * 0.055, cream, a);
       if (u > 0.11) {
@@ -2181,7 +2226,15 @@
       const s = 0.345 * r;
       this.strips.ring(c.x, c.y + 3, c.z, r * (1.1 - 0.49 * t), r * 0.087, flame, 0.85);
       this.strips.ring(c.x, c.y + 4, c.z, r * (1.07 - 0.49 * t), r * 0.024, lemon, 0.92);
-      this.shadows.add(c.x, c.y + 0.35, c.z, 0.85 * r, 0.85 * r, 1, shadow, 0.42 * t);
+      // Follow the falling rock on the ground, converging on the fixed
+      // telegraph. Tint the ground with a low, soft reflection ahead of it.
+      const side = (0.53 + t * 0.47) * r;
+      const sx = c.x + (x - c.x) * 0.42, sz = c.z + (z - c.z) * 0.42;
+      const sy = this.height(sx, sz, c.y) + 0.55;
+      this.shadows.add(sx, sy, sz, side, side, 1, obsidian, 0.58 * t);
+      const heat = smooth((t - 0.25) / 0.75);
+      this.shadows.add(c.x, c.y + 0.7, c.z, side * 1.62, side * 1.62, 1, flame, heat * 0.5);
+      this.shadows.add(c.x, c.y + 0.8, c.z, side * 0.81, side * 0.81, 1, lemon, heat * 0.68);
       this.puffMesh.add(x, y, z, s * 2.74, s * 2.74, 1, flame, 0.87);
       matrix
         .makeRotationFromEuler(rot.set(t * 6, t * 4, t * 3))
@@ -2329,7 +2382,7 @@
       }
     }
     // A camera-facing strip stays visible both overhead and at street level.
-    arcRibbon(path, fraction, width, tint, alpha) {
+    arcRibbon(path, fraction, width, tint, alpha, tail = 0) {
       const last = path.length - 1,
         end = Math.min(last, Math.ceil(fraction * last));
       if (end < 1 || alpha <= 0.005) return;
@@ -2344,6 +2397,8 @@
           .cross(aim)
           .normalize()
           .multiplyScalar(width * (1 - (0.15 * j) / last));
+        // Drain each branch from root to tip while keeping the arc anchored.
+        const glow = tail ? alpha * (1 - smooth(tail - (0.8 * j) / last)) : alpha;
         this.strips.pair(
           p.x - axis.x,
           p.y - axis.y,
@@ -2352,8 +2407,8 @@
           p.y + axis.y,
           p.z + axis.z,
           tint,
-          alpha,
-          alpha,
+          glow,
+          glow,
         );
       }
       this.strips.end();
@@ -2401,9 +2456,14 @@
       this.strips.ring(p.x, p.y + 2, p.z, radius, radius * 0.32, electric, fade, 0, TAU, 4);
       this.strips.ring(p.x, p.y + 3, p.z, radius * 0.94, radius * 0.13, tint, fade);
       if (last && !this.reducedMotion) {
-        for (const fork of c.crown) {
-          this.arcRibbon(fork, easeOut(t * 2.8), 3 * unit, electric, fade * 0.88);
-          this.arcRibbon(fork, easeOut(t * 2.8), 1.2 * unit, cream, fade);
+        for (let i = 0; i < c.crown.length; i++) {
+          const fork = c.crown[i];
+          const local = t - (i % 3) * 0.075;
+          if (local <= 0) continue;
+          const reach = easeOut(local * 3.6);
+          const tail = Math.max(0, local - 0.26) * 3.2;
+          this.arcRibbon(fork, reach, 3 * unit, electric, fade * 0.88, tail);
+          this.arcRibbon(fork, reach, 1.2 * unit, cream, fade, tail);
         }
       }
     }
@@ -2438,8 +2498,10 @@
         if (!i && !crowded) {
           for (const fork of c.forks) {
             const reach = sat((progress - fork.start) * 7);
-            this.arcRibbon(fork.path, reach, width * 1.25, electric, fade * 0.88);
-            this.arcRibbon(fork.path, reach, width * 0.48, ice, fade);
+            const tail = Math.max(0, age - 0.22 * fork.start) * 5.6;
+            if (tail >= 1.8) continue;
+            this.arcRibbon(fork.path, reach, width * 1.25, electric, fade * 0.88, tail);
+            this.arcRibbon(fork.path, reach, width * 0.48, ice, fade, tail);
           }
         }
         // Dark edge, cyan sheath and a white-hot core stay distinct against
@@ -3132,6 +3194,14 @@
         if (u >= 1) return false;
         const a = (1 - smooth(u)) * 0.82;
         this.strips.ring(c.x, c.y, c.z, c.r * easeOut(u), c.r * 0.09, white, a);
+        if (u < 0.72 && !this.reducedMotion && this.strips.n < this.strips.pos.count * 0.6) {
+          const front = c.r * easeOut(u);
+          for (let j = 0; j < 6; j++) {
+            const arc = c.seed + j * TAU / 6;
+            this.strips.ring(c.x, c.y + 0.24, c.z, front * (1.03 + (j % 2) * 0.035),
+              front * 0.078, white, a * 0.95, arc, 0.72, c.r * 0.055 * a);
+          }
+        }
         if (u > 0.16)
           this.strips.ring(
             c.x,
@@ -3150,14 +3220,15 @@
           if (!c.hit) {
             c.hit = true;
             this.audio.play('impact', c.x, c.y, c.z);
-            if (this.isWater(c.x, c.z)) this.splash(c.x, c.z, c.r * 1.15);
+            if (impactState(this, c).water) this.splash(c.x, c.z, c.r * 1.15);
             else {
               this.burst(c.x, c.y, c.z, c.r, true);
               this.addDecal(c.x, c.z, c.r * 0.88, 0);
             }
             if (this.onImpact) this.onImpact('meteor', c.x, c.y, c.z, c.r);
           }
-          this.impact(c, c.t - 0.48, true);
+          // The foam crest and spray replace the fiery land shockwave.
+          if (!impactState(this, c).water) this.impact(c, c.t - 0.48, true);
         }
         drawMeteorAccent(this, c);
         return c.t < 1.33;

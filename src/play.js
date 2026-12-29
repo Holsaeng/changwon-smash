@@ -671,6 +671,7 @@ function castAt(px, pz, repeated = false) {
     x,
     z,
     y,
+    r,
     count: 0,
     total: victims.length,
     aoe: victims.length > 4,
@@ -854,6 +855,7 @@ function undo() {
   specialQueue = specialQueue.filter((e) => e.turn !== turn);
   for (let e of queue) e.b.pending = !e.turn.restore;
   if (hadQueued || turn.tool !== 'smash') fx.clear();
+  else fx.clearScorch?.(turn.x, turn.z, turn.r ?? 24);
   if (turn.treeChanges?.length) undoTrees(turn);
   for (let b of turn.changes) {
     toggle(b, turn.restore);
@@ -957,6 +959,7 @@ function resetCity() {
 function resetArea(radius = 600) {
   if (timeAttack.active || inTour()) return;
   cancelAreaFusions(cam.x, cam.z, radius);
+  fx.clearScorch?.(cam.x, cam.z, radius);
   let targets = [];
   for (let b of broken) if (Math.hypot(b.x - cam.x, b.z - cam.z) <= radius) targets.push(b);
   let removedQ = 0;

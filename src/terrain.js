@@ -280,16 +280,16 @@ function paint(t, hi, lamps) {
   for (let b of t.bs) {
     trace(g, b.poly, true);
     g.lineJoin = 'round';
-    g.strokeStyle = '#c9c6af';
+    g.strokeStyle = '#756e704d';
     g.lineWidth = 6;
     g.stroke();
     g.fillStyle = '#c4bba7';
     g.fill();
     if (hi) {
-      g.strokeStyle = '#5a493745';
+      g.strokeStyle = '#49425d55';
       g.lineWidth = 4;
       g.stroke();
-      g.strokeStyle = '#41373660';
+      g.strokeStyle = '#352d4770';
       g.lineWidth = 1.55;
       g.stroke();
     }
@@ -429,21 +429,61 @@ function makeGround(t, hi) {
   t.maxY = maxY;
   const lamps = hi ? streetLights(t) : [];
   let m = new T.MeshLambertMaterial({ map: paint(t, hi, lamps) });
-  if (lamps.length)
-    m.onBeforeCompile = (shader) => {
-      shader.uniforms.windowNight = windowNight;
-      shader.fragmentShader =
-        'uniform float windowNight;\n' +
-        shader.fragmentShader.replace(
-          '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(.78,.42,.127)*windowNight*(1.-diffuseColor.a);',
-        );
-    };
+  if (t.rs.length) m.onBeforeCompile = shadeRoads;
   let ground = new T.Mesh(geo, m);
   ground.receiveShadow = true;
   ground.userData.terrain = true;
   t.group.add(ground);
   t.ground = ground;
+}
+// Reuse the two asphalt palette colours in paintRoads as a soft mask in
+// linear RGB. The texture's alpha remains dedicated to the streetlights.
+function shadeRoads(shader) {
+  shader.uniforms.windowNight = windowNight;
+  shader.fragmentShader =
+    'uniform float windowNight, uRainFilm; uniform vec4 uFallingLight;\n' +
+    shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `
+      #include <emissivemap_fragment>
+      float lamp=1.-diffuseColor.a;
+      totalEmissiveRadiance+=vec3(.78,.42,.127)*windowNight*lamp;
+      if(uRainFilm>0.){
+        vec3 a=diffuseColor.rgb-vec3(.1384,.1845,.2502);
+        vec3 b=diffuseColor.rgb-vec3(.2831,.3278,.3712);
+        float road=1.-smoothstep(.0005,.005,min(dot(a,a),dot(b,b)));
+        vec3 eye=vViewPosition*mat3(viewMatrix);
+        vec2 p=cameraPosition.xz-eye.xz;
+        vec3 dir=normalize(eye);
+        float nearFilm=1.-smoothstep(330.,1350.,length(eye));
+        float glancing=1.-abs(dir.y);
+        float streak=.5+.5*sin(dot(p,vec2(.37,1.51))+sin(p.x*.78));
+        float gloss=road*mix(.76,1.,streak*nearFilm);
+        diffuseColor.rgb*=1.-road*.36;
+        totalEmissiveRadiance+=gloss*(uHorizon*(.09+.68*glancing*glancing)+vec3(.48,.26,.08)*lamp);
+        if(uFallingLight.w>0.){
+          vec2 delta=(p-uFallingLight.xy)*uFallingLight.z;
+          vec2 axis=dir.xz*inversesqrt(max(.01,dot(dir.xz,dir.xz)));
+          float along=dot(delta,axis);
+          float across=dot(delta,delta)-along*along;
+          float reflected=max(0.,1.-across*2.6-along*along*.22);
+          totalEmissiveRadiance+=vec3(1.,.29,.055)*reflected*reflected*uFallingLight.w*gloss;
+        }
+      }`,
+    );
+}
+
+// Track one approaching meteor in the existing ground pass, with no point
+// light, extra render target or full-screen postprocessing on mobile.
+function updateRoadReflection(casts, light) {
+  light.w = 0;
+  for (const c of casts) {
+    if (c.tool !== 'meteor' || c.t >= 0.48 || c.r <= 0) continue;
+    const t = c.t / 0.48;
+    if (t <= light.w) continue;
+    const drift = (1 - t ** 1.33) * c.r;
+    light.set(c.x + c.dx * drift, c.z + c.dz * drift, 1 / c.r, t);
+  }
 }
 let canopyGeo, distantCanopyGeo, trunkGeo, leafMat, seaMat;
 function makeFoliage() {
@@ -921,6 +961,10 @@ function makeSea() {
       'vec3 seaHalf=normalize(seaSun+seaView);',
       'float seaNdh=max(dot(seaNorm,seaHalf),0.0);',
       'float seaSpec=(pow(max(seaNdh,0.0001),26.0)*0.22+pow(max(seaNdh,0.0001),108.0)*(0.42+0.36*seaDetail))*smoothstep(0.04,0.22,seaSun.y);',
+      // Break up the solar path using the same noise as the small waves.
+      'float glintLine=sin(dot(seaP,seaSun.xz)*1.22+seaN3*12.0+seaT*1.4);',
+      'float glintPeak=smoothstep(.52,.97,glintLine)*smoothstep(.26,.72,seaN2);',
+      'seaSpec*=mix(1.0,.68+glintPeak*2.25,seaDetail);',
       'vec3 seaEmissive=uSeaGlint*seaSpec*(0.45+0.55*seaMed)+uSeaHorizon*seaFres*0.14;',
     ].join('\n');
     sh.fragmentShader =

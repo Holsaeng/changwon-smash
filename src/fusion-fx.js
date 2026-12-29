@@ -27,9 +27,10 @@ CityFX.prototype.fusion = function (id, x, y, z, r) {
 function drawFusion(fx, c) {
   const u = c.t / 1.14;
   if (u >= 1) return false;
-  const low = fx.reducedMotion || fx.fusions.live.length > 2 || fx.casts.live.length > 7;
+  const low = fx.reducedMotion || fx.mobileLoad > 0.74 || fx.fusions.live.length > 2 || fx.casts.live.length > 7;
   const opacity = 1 - smooth((u - 0.42) / 0.58);
-  const radius = c.r * (fx.reducedMotion ? 1 : 0.12 + 0.88 * easeOut(u * 2.15));
+  const front = c.style === fusionStyles.collapse ? (u - 0.19) * 2.65 : u * 2.15;
+  const radius = c.r * (fx.reducedMotion ? 1 : 0.12 + 0.88 * easeOut(front));
   const width = Math.max(giantPixel(fx, c) * 4.5, c.r * 0.055);
   terrainHalo(fx, c, radius, width, width * 0.55, c.style.base, c.style.rim, opacity);
   c.style.draw(fx, c, u, opacity, low);
@@ -40,20 +41,23 @@ function drawFusion(fx, c) {
 function firestorm(fx, c, u, opacity, low) {
   const turns = low ? 3 : 5;
   const steps = low ? 16 : 30;
-  const angle = c.seed + u * (fx.reducedMotion ? 0 : 6.7);
-  const radius = c.r * (fx.reducedMotion ? 0.8 : 0.35 + 0.65 * easeOut(u * 1.35));
-  const lift = Math.min(c.r * 0.8, 160) * (fx.reducedMotion ? 1 : easeOut(u * 4));
+  // Pull low ribbons inward first, then unfurl their tips into a rising column.
+  const pull = fx.reducedMotion ? 1 : smooth(u / 0.23);
+  const rise = fx.reducedMotion ? 0.85 : easeOut((u - 0.16) * 2.25);
+  const angle = c.seed + (fx.reducedMotion ? 0 : u * 6.7 + pull * 1.6);
+  const radius = c.r * (1 - 0.67 * pull + 0.67 * rise);
+  const lift = Math.min(c.r * 1.12, 215) * (0.09 + 0.91 * rise);
   for (let j = 0; j < turns; j++) {
     for (let i = 0; i <= steps; i++) {
       const f = i / steps;
       const a = angle + (j * TAU) / turns - 5.8 * f;
       const dx = Math.cos(a),
         dz = Math.sin(a);
-      const r = radius * (0.19 + 0.71 * f * f);
+      const r = radius * (0.19 + 0.71 * f * f + (1 - pull) * 0.28 * (1 - f));
       const x = c.x + dx * r,
         z = c.z + dz * r;
-      const y = c.y + 5 + lift * f * (1.1 - 0.48 * f);
-      const w = radius * 0.13 * Math.sin(Math.PI * f);
+      const y = c.y + 5 + lift * f * (1.1 - 0.32 * f);
+      const w = radius * (low ? 0.22 : 0.17) * Math.sin(Math.PI * f);
       if (!i) fx.strips.start(x, y, z);
       fx.strips.pair(
         x,
@@ -64,8 +68,14 @@ function firestorm(fx, c, u, opacity, low) {
         z - dz * w,
         i < steps * 0.7 ? flame : gold,
         opacity,
-        opacity * 0.14,
+        opacity * 0.35,
       );
+      // Keep the hot spine legible over bright roofs even with fewer ribbons.
+      if (i === (steps >> 1) || i === steps - 3) {
+        const glow = w * opacity;
+        fx.puffMesh.add(x, y, z, w * 3, w * 2.5, 1, flame, opacity * 0.52);
+        fx.fire.add(x, y, z, glow * 0.32, glow * 1.05, glow * 0.32, lemon);
+      }
       if (!low && i % 5 === 2) {
         const size = w * 0.38 * opacity;
         fx.fire.add(x, y, z, size, size * 1.7, size, lemon);
@@ -80,18 +90,22 @@ function firestorm(fx, c, u, opacity, low) {
 function collapse(fx, c, u, opacity, low) {
   const spin = c.seed + (fx.reducedMotion ? 0 : u * 4);
   const h = c.y + Math.min(55, c.r * 0.26);
-  const size = c.r * (0.13 + 0.85 * (fx.reducedMotion ? 0.8 : easeOut(u * 1.38)));
+  const pinch = fx.reducedMotion ? 1 : smooth(u / 0.19);
+  const release = fx.reducedMotion ? 0.8 : easeOut((u - 0.19) * 2.2);
+  const size = c.r * (0.57 - 0.51 * pinch + 0.92 * release);
+  const core = c.r * (0.03 + 0.11 * pinch) * (1 - release) * opacity;
+  if (core > 0) fx.fire.add(c.x, h, c.z, core, core, core, ice);
   fx.strips.ring(c.x, h, c.z, size, size * 0.38, electric, opacity, 0, TAU, size * 0.065);
-  fx.strips.ring(c.x, h + 1, c.z, size * 0.99, size * 0.07, ice, opacity);
+  fx.strips.ring(c.x, h + 1, c.z, size * 0.99, size * (0.11 - release * 0.075), ice, opacity);
   const steps = low ? 16 : 32;
   for (let j = 0; j < 2; j++) {
     for (let i = 0; i <= steps; i++) {
       const f = i / steps,
         a = spin + j * Math.PI - 5 * f;
-      const r = c.r * (0.04 + 0.32 * Math.sin(Math.PI * f));
+      const r = c.r * (0.025 + (0.4 - 0.31 * pinch) * Math.sin(Math.PI * f));
       const x = c.x + Math.cos(a) * r,
         z = c.z + Math.sin(a) * r;
-      const y = h + c.r * f * f * 1.44;
+      const y = h + c.r * f * f * (1.44 - 1.15 * release);
       const w = c.r * (1 - f) * 0.075;
       if (!i) fx.strips.start(x, y, z);
       fx.strips.pair(x, y, z, x + w * c.dx, y + w, z + w * c.dz, j ? cyan : magenta, opacity, opacity * 0.24);
@@ -103,9 +117,26 @@ function collapse(fx, c, u, opacity, low) {
 // Two opposed cones meet in mid-air. The sparks travel in a vertical plane.
 function collision(fx, c, u, opacity, low) {
   const y = c.y + Math.max(36, c.r * 0.38);
-  const r = c.r * (fx.reducedMotion ? 0.82 : 1 - smooth(u * 1.55));
+  const r = c.r * (fx.reducedMotion ? 0.82 : 1 - smooth(u * 3.8));
   const size = Math.max(15, c.r * 0.33) * opacity;
-  fx.fire.add(c.x, y, c.z, size, size, size, ice);
+  const flash = size * (fx.reducedMotion ? 0.42 : 1 - 0.85 * smooth((u - 0.18) / 0.24));
+  fx.fire.add(c.x, y, c.z, flash, flash * 1.25, flash, ice);
+  // Dust jets spread from the seam. Reuse the soft sprite batch, without
+  // reserving any of the debris pool across frames.
+  if (!fx.reducedMotion && u > 0.16) {
+    const count = low ? 2 : 4;
+    for (let i = -count; i <= count; i++) {
+      const offset = i / count;
+      const t = (u - 0.16 - Math.abs(offset) * 0.17) * 1.55;
+      if (t <= 0 || t >= 1) continue;
+      const rise = easeOut(t);
+      const side = c.r * offset * (0.53 + 0.32 * rise);
+      const height = c.r * rise * (1.1 - 0.43 * Math.abs(offset) + 0.13 * Math.cos(i * 4.1));
+      fx.puffMesh.add(c.x + side * c.dx, c.y + height * 0.63, c.z + side * c.dz,
+        c.r * (0.33 + 0.26 * rise), height * 1.54, 1, i % 2 ? fx.smokeColor : cream,
+        0.69 * opacity * (1 - t));
+    }
+  }
   for (const side of [-1, 1]) {
     const tint = side > 0 ? mint : neonPink;
     for (let j = 0; j < 2; j++) {
@@ -145,7 +176,7 @@ function collision(fx, c, u, opacity, low) {
 
 // Each serrated fault is frozen at impact and flowers outward in sequence.
 function fracture(fx, c, u, opacity, low) {
-  const front = fx.reducedMotion ? 1 : easeOut(u * 1.56);
+  const front = fx.reducedMotion ? 1 : u * 1.85;
   for (const { path, dx, dz, angle } of c.faults) {
     for (let layer = 0; layer < 2; layer++) {
       const tint = layer ? lemon : impactInk;
@@ -168,12 +199,17 @@ function fracture(fx, c, u, opacity, low) {
           opacity,
         );
         if (layer || j % 3 !== 1) continue;
-        const rise = low ? 0.47 : Math.sin(Math.PI * sat(age * 2.2));
+        const flight = sat(age * 1.55);
+        const rise = fx.reducedMotion ? 0.47 : 4 * flight * (1 - flight);
         const h = c.r * 0.27 * rise * opacity;
         if (h <= 0) continue;
         fx.fire.add(p.x, y + h * 0.48, p.z, w * 2.5, h, w * 2.5, p.water ? aqua : flame);
-        if (!low && !p.water)
-          fx.boxPart(p.x, y + h, p.z, angle, h * 0.14, angle * 2, 0, 0, 0, w, w * 0.67, w, impactBasalt);
+        if (!p.water && !fx.reducedMotion && (!low || j % 2)) {
+          const drift = c.r * 0.13 * flight;
+          const rock = w * 1.43 * (1 - smooth((flight - 0.78) / 0.22));
+          fx.boxPart(p.x + dx * drift, y + h, p.z + dz * drift, angle, flight * 6, angle * 2,
+            0, 0, 0, rock, rock * 0.67, rock, impactBasalt);
+        }
       }
       fx.strips.end();
     }
