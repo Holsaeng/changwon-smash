@@ -9,6 +9,14 @@ const g = createContext({ window: {}, document: { querySelector: () => null } })
 for (const path of ['assets/three.bc138621.min.js', 'src/city.js', 'src/campus-architecture.js', 'src/buildings.js'])
   runInContext(read(path).toString(), g);
 const Batch = runInContext('Batch', g);
+test('recorded floors and dorm wings do not create extra damage targets', () => {
+  const profiles = runInContext('campusProfiles', g);
+  assert.equal(profiles.size, 21);
+  for (const [name, count] of [['중앙도서관', 10], ['제1한마생활관', 7], ['제2한마생활관', 12]]) {
+    assert.equal(profiles.get(name).floors, count);
+  }
+  assert.deepEqual([g.dormWing(-4312, 1743), g.dormWing(-4350, 1770), g.dormWing(-4341, 1814)], [0, 1, 2]);
+});
 g.surface = () => 5;
 runInContext('Math.random = () => { throw Error("gameplay RNG") }', g);
 
@@ -42,6 +50,7 @@ test('named campus footprints have stable profiles and bounded near-only detail'
   }
   assert.equal(signs.size, 21);
   assert.ok(Math.max(...signs) < 50);
+  assert.ok(Math.max(47, ...signs) < runInContext('repairStride', g));
   assert.equal(g.campusProfile({ name: '본관', x: 0, z: 0 }), null);
 });
 
@@ -55,4 +64,20 @@ test('campus DEM preserves local elevation and blends into the regional scale', 
     prev = scale;
   }
   assert.equal(prev, 0.76);
+});
+
+test('both repair scans preserve campus sign and flag indices and clear their tags', () => {
+  const attr = new g.THREE.Float32BufferAttribute([0, 0, 32, 0, 0, 47], 3);
+  const t = { blocks: { geometry: { attributes: { facade: attr } } } };
+  const live = [0, 1].map(i => ({
+    t: .2, building: { x: i, z: 0, y: 0, h: 20, t, first: i, end: i + 1 },
+  }));
+  const fx = { camera: { position: { x: 0, z: 0 } }, scans: { live } };
+  g.updateRepairFronts(fx);
+  assert.equal(attr.getZ(0), 32 + 64);
+  assert.equal(attr.getZ(1), 47 + 128);
+  live.length = 0;
+  g.updateRepairFronts(fx);
+  assert.equal(attr.getZ(0), 32);
+  assert.equal(attr.getZ(1), 47);
 });

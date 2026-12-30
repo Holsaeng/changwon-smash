@@ -1,6 +1,31 @@
 // Keep the exploration lens separate from orbit values used by saved views and tile LOD.
 let campusLens = null;
 
+// Fixed landscape comparison views. Coordinates are in metres on the game map.
+// [label, eye X, eye Z, height above ground, subject X, subject Z, subject height]
+const campusViews = [
+  ['본관 정면', -4097.68, 2134.85, 2.4, -4142, 2129, 10],
+  ['본관 측면', -4097, 2184, 33, -4157, 2128, 10],
+  ['중앙도서관', -4301, 2142, 38, -4327, 2078, 17],
+  ['한마생활관 전경', -4238, 1860, 93, -4310, 1778, 13],
+  ['한마상', -4082, 2141, 4, -4085, 2129, 4.5],
+  ['월영지 서안', -4054, 2169, 9, -4021, 2158, 0],
+  ['월영지 동안', -4001, 2146, 16, -4026, 2159, 0],
+  ['정문', -3936, 2131, 7, -3960, 2122, 3],
+];
+
+function visitCampusView(index) {
+  const [, x, z, height, tx, tz, offset] = campusViews[index];
+  setCampusCamera('fly');
+  if (!campusLens) return;
+  Object.assign(nav, { x, z, yaw: Math.atan2(x - tx, z - tz) });
+  Object.assign(cam, nav);
+  campusLens.height = height;
+  campusLens.tilt = Math.atan2(surface(tx, tz) + offset - surface(x, z) - height, Math.hypot(x - tx, z - tz));
+  updateCamera(0);
+  refreshTiles(true);
+}
+
 function campusCameraMode() {
   return campusLens?.mode ?? 'orbit';
 }

@@ -58,6 +58,37 @@ function shopSigns() {
     g.textBaseline = 'middle';
     g.fillText(i < 16 ? labels[i].split('').join(' ') : labels[i], 256, i * 128 + 66, 465);
   }
+  // The centre flag occupies the first unused 128-unit sign row (mode 47).
+  g.save();
+  g.translate(256, 37 * 128 + 64);
+  g.scale(512 / 192, 1);
+  g.fillStyle = '#ffffff';
+  g.fillRect(-96, -64, 192, 128);
+  for (const [dx, dy, broken] of [[-1, -1, 0], [1, 1, 7], [1, -1, 5], [-1, 1, 2]]) {
+    g.save();
+    g.rotate(Math.atan2(dy * 2, dx * 3));
+    g.fillStyle = '#17202e';
+    for (let i = 0; i < 3; i++) {
+      const x = 48 + i * 8;
+      if (broken & (1 << i)) {
+        g.fillRect(x, -16, 5, 14.5);
+        g.fillRect(x, 1.5, 5, 14.5);
+      } else g.fillRect(x, -16, 5, 32);
+    }
+    g.restore();
+  }
+  g.rotate(Math.atan2(2, 3));
+  g.fillStyle = '#c42740';
+  g.beginPath();
+  g.arc(0, 0, 32, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#16457e';
+  g.beginPath();
+  g.arc(0, 0, 32, 0, Math.PI);
+  g.arc(-16, 0, 16, Math.PI, 0, true);
+  g.arc(16, 0, 16, Math.PI, 0);
+  g.fill();
+  g.restore();
   const tx = new T.CanvasTexture(signs);
   tx.colorSpace = T.SRGBColorSpace;
   tx.anisotropy = 4;
@@ -99,6 +130,15 @@ const facadeShader = `
    pane+=.25*(1.-smoothstep(.015,.025+aa,abs(u.x-.5)))*nearDetail;
    pane=mix(pane,vec3(.64,.64,.52),step(.78,b)*smoothstep(.65-aa,.65+aa,u.y)*nearDetail*.76);
   }
+  // Both vectors are in view space. Reuse pane seeds for slight glass
+  // variation, fading the sky reflection at night and below pixel scale.
+  if(nearDetail>0.){
+   float grazing=1.-clamp(dot(vNormal,normalize(vViewPosition)),0.,1.);
+   float streak=abs(u.x-.36*u.y-.42+(b-.5)*.13);
+   float sheen=1.-smoothstep(.012,.085+aa,streak);
+   pane+=vec3(.15,.22,.26)*nearDetail*(1.-.85*windowNight)
+     *(grazing*grazing+.28*sheen+.06*(a-.5));
+  }
   // Recess shadow above the glass, bright sill and a darker first storey.
   pane*=1.-.43*smoothstep(.64,.87,u.y)*nearDetail;
   float shade=mix(.52,1.,smoothstep(0.,1.8,fUV.y));
@@ -137,8 +177,9 @@ const facadeShader = `
   }
  }
 `;
-// Facade modes occupy 0..24 in exact 1/1024 steps. Tag two contiguous
+// Facade modes occupy 0..49 in exact 1/1024 steps. Tag two contiguous
 // building ranges during a scan without an additional city-wide attribute.
+const repairStride = 64;
 const repairFronts = { value: [0, 0] }, repairTags = [null, null];
 function updateRepairFronts(fx) {
   const eye = fx.camera.position;
@@ -159,7 +200,7 @@ function updateRepairFronts(fx) {
     const scan = i ? second : first;
     const b = scan?.building;
     const attr = b?.t.blocks.geometry.attributes.facade;
-    const old = repairTags[i], offset = 32 * (i + 1);
+    const old = repairTags[i], offset = repairStride * (i + 1);
     if (old && (old.attr !== attr || old.first !== b?.first)) {
       for (let j = old.first; j < old.end; j++) old.attr.array[3 * j + 2] -= offset;
       markChanged(old.attr, old.first * 3, old.end * 3);
@@ -187,9 +228,9 @@ function makeFacade() {
         #include <begin_vertex>
         fUV=facade;
         repairGap=-10.;
-        if(facade.z>=32.){
-          fUV.z=mod(facade.z,32.);
-          repairGap=position.y-(facade.z>=64.?repairFronts.y:repairFronts.x);
+        if(facade.z>=${repairStride}.){
+          fUV.z=mod(facade.z,${repairStride}.);
+          repairGap=position.y-(facade.z>=${2 * repairStride}.?repairFronts.y:repairFronts.x);
         }
         vColor.rgb*=mix(.94,1.12,max(0.,normal.y));
         float facing=max(0.,dot(normal,uDiskDirection));
@@ -479,6 +520,9 @@ class Batch {
     this.tri(bx, y, bz, rx, peak, rz, cx, y, cz, roof, 7, 0, 0, v, v, 2 * v, 0);
   }
   build(b, hi) {
+    const profile = b.campus && typeof campusProfile === 'function' && campusProfile(b);
+    const dorm = profile && profile.kind === 'dorm';
+    const residence = dorm && b.name === '제1한마생활관';
     let p = b.poly,
       y = b.y + b.h,
       rand = rng(b.id * 39603 + 1678);
@@ -493,7 +537,9 @@ class Batch {
         u = p[j],
         v = p[j + 1],
         w = Math.hypot(u - x, v - z);
-      let count = Math.max(1, Math.round(w / (b.apt ? 4.4 : b.uni ? 3.5 : 3.8)));
+      const wing = residence ? dormWing((x + u) / 2, (z + v) / 2) : 0;
+      const wall = residence ? [0xe2c7b0, 0xc3a292, 0xead3ba][wing] : b.color;
+      let count = Math.max(1, Math.round(w / (dorm ? 3.15 : b.apt ? 4.4 : b.uni ? 3.5 : 3.8)));
       let t = b.low,
         base = b.y + 0.55;
       let faceMode =
@@ -501,7 +547,32 @@ class Batch {
           ? 0 : b.mode + ((b.id + i) % 40) / 128 + ((b.id * 5) & 7) / 1024;
       if (hi && b.w > 5) {
         this.face(x, z, u, v, t, base, b.uni ? 0x9f8c81 : 0x98a2a7);
-        this.face(x, z, u, v, base, y - 0.48, b.color, faceMode, count, b.floors);
+        if (profile && profile.kind === 'library' && w > 6) {
+          const split = base + (y - .48 - base) * .4;
+          this.face(x, z, u, v, base, split, 0xbda58d, faceMode, count + 1, 4);
+          this.face(x, z, u, v, split, y - .48, wall, faceMode, count, 6);
+        } else this.face(x, z, u, v, base, y - 0.48, wall, faceMode, count, b.floors);
+        if (profile && w > 10) {
+          const ox = (v - z) / w, oz = (x - u) / w;
+          const band = (level, height, depth, tint) =>
+            this.box((x + u) / 2 + ox * depth * .36, level, (z + v) / 2 + oz * depth * .36,
+              w, height, depth, -Math.atan2(v - z, u - x), tint);
+          band(y - .53, .56, .48, trim);
+          if (dorm) {
+            band(base + (y - .48 - base) / b.floors, .3, .46, 0xb39982);
+            if (w > 18) {
+              const cx = (x + u) / 2, cz = (z + v) / 2;
+              this.box(cx + ox * .22, base, cz + oz * .22, 2.8, y - base + 1.2,
+                .76, -Math.atan2(v - z, u - x), 0xb3977e);
+              this.face(cx + ox * .63 + oz, cz + oz * .63 - ox,
+                cx + ox * .63 - oz, cz + oz * .63 + ox, base, y, 0x466379, 3, 2, b.floors);
+            }
+          } else if (profile.kind === 'library') {
+            band(base + (y - .48 - base) * .4, .42, .86, 0xf0e1c9);
+          } else if (profile.kind === 'hall') {
+            band(base + (y - .48 - base) / b.floors, .32, .65, 0xe7ddcf);
+          }
+        }
         this.face(x, z, u, v, y - 0.48, y, trim);
         if (b.store && w > 7 && b.h > 7 && (b.id + (i >> 1)) % 2 === 0) {
           let ax = (u - x) / w,
@@ -530,7 +601,7 @@ class Batch {
               typeof campusShopfront === 'function')
             campusShopfront(this, b, tx, tz, ax, az, l, base);
         }
-      } else this.face(x, z, u, v, t, y, b.color, faceMode, count, b.floors, -(base - t) / 3.5);
+      } else this.face(x, z, u, v, t, y, wall, faceMode, count, b.floors, -(base - t) / 3.5);
     }
     if (b.hip) {
       this.hipRoof(b, y);
@@ -538,7 +609,6 @@ class Batch {
     }
     this.top(p, b.tri, y, b.roof, hi ? 6 : 0);
     if (!hi || short < 5) return;
-    const profile = b.campus && typeof campusProfile === 'function' && campusProfile(b);
     if (profile && profile.kind !== 'hall') campusEntrance(this, b, profile);
     const c = Math.cos(b.angle),
       s = Math.sin(b.angle);
@@ -606,8 +676,14 @@ class Batch {
       for (let i = -2.5; i < 3; i++) {
         const o = i * 5.02;
         block(o, 4.45, 3.5, 2.3, 0.8, 2.3, 0xdbcebd);
-        block(o, 4.45, 4.3, 1.64, 11.2, 1.64, 0xfff4df);
+        const [cx, cz] = at(o, 4.45);
+        campusColumn(this, cx, cz, b.y + 4.3, b.y + 15.45);
         block(o, 4.45, 15.45, 2.1, 0.55, 2.1, 0xffefdd);
+      }
+      for (const side of [-1, 1]) {
+        block(side * 13.9, 5.1, 3.65, 1.6, 1.1, 1.48, 0xada493);
+        block(side * 13.9, 5.1, 4.75, 1.45, .65, 1.32, 0x51814f);
+        block(side * 9.8, 6.16, 16.35, 6.8, .15, .16, 0xc4b39e);
       }
       let [x1, z1] = at(-6, 6.05),
         [x2, z2] = at(6, 6.05);
@@ -615,6 +691,10 @@ class Batch {
       for (let i = -1; i <= 1; i++) {
         block(i * 6, -2, 21, 0.21, 6.4, 0.21, 0x576d7b);
         block(i * 6 + 1.3, -2, 25.5, 2.6, 1.67, 0.1, i ? 0x3067a5 : 0xfff8f0);
+        if (i === 0) {
+          const [fx, fz] = at(0, -1.92), [ex, ez] = at(2.6, -1.92);
+          this.face(fx, fz, ex, ez, b.y + 25.5, b.y + 27.17, 0xffffff, 47);
+        }
       }
     }
   }

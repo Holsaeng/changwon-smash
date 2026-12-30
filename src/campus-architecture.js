@@ -1,19 +1,20 @@
-// Names and outlines come from the bundled city extract. Heights (metres), storeys,
-// palette and entrance placement are art direction, not survey measurements.
+// Source notes and limits: docs/campus-9.md. Heights in metres are estimates.
 const campusProfiles = new Map();
 for (const [name, kind, floors, height, color, roof, mode] of [
   ['본관', 'hall', 5, 21, 0xe4daca, 0xb7bec1, 1],
-  ['중앙도서관', 'library', 6, 24, 0xdbc6ac, 0x9caeae, 4],
+  // https://library.kyungnam.ac.kr/webcontent/info/29 confirms 10F + B1.
+  // Only above-ground floors are rendered. The 38 m roofline is estimated.
+  ['중앙도서관', 'library', 10, 38, 0xdbc6ac, 0x9caeae, 4],
   ['경남대학교박물관', 'museum', 3, 15, 0xc1957e, 0x8d999a, 1],
-  ['제1한마생활관', 'dorm', 9, 31, 0xd5b9a3, 0x94aba9, 2],
-  ['제2한마생활관', 'dorm', 10, 34, 0xe9d8c2, 0x97abaa, 2],
+  ['제1한마생활관', 'dorm', 7, 24, 0xd5b9a3, 0x94aba9, 2],
+  ['제2한마생활관', 'dorm', 12, 40, 0xe9d8c2, 0x97abaa, 2],
   ['법정관', 'faculty', 5, 20, 0xd0ab93, 0xadb6b0, 4],
   ['제2경상관', 'faculty', 5, 20, 0xdec5aa, 0x96b0aa, 4],
   ['고운관(인문관)', 'faculty', 7, 28, 0xd8b69d, 0xb3bfba, 4],
   ['교육관', 'faculty', 5, 20, 0xc99e87, 0x98b6ac, 1],
   ['한마미래관', 'arts', 6, 25, 0xdddcd0, 0x8ba8ae, 3],
-  ['문무관', 'faculty', 3, 12, 0xd9b79f, 0xa6bfb9, 1],
-  ['제1공학관', 'lab', 6, 27, 0xded3c1, 0x9bb9b2, 4],
+  ['문무관', 'faculty', 5, 20, 0xd9b79f, 0xa6bfb9, 1],
+  ['제1공학관', 'lab', 7, 29, 0xded3c1, 0x9bb9b2, 4],
   ['제2공학관', 'lab', 5, 21, 0xddcbbc, 0xa3b2b1, 4],
   ['성훈관(제3공학관)', 'lab', 5, 22, 0xd8b6a2, 0x9bbcae, 4],
   ['제4공학관', 'lab', 5, 21, 0xe5d7cb, 0x9fafae, 4],
@@ -21,10 +22,35 @@ for (const [name, kind, floors, height, color, roof, mode] of [
   ['건강과학관', 'lab', 5, 21, 0xd0afa2, 0xa8b6af, 4],
   ['산학협력관', 'lab', 5, 21, 0xdedbce, 0x96aeaf, 3],
   ['생활과학관', 'faculty', 4, 17, 0xccaa96, 0x9dbcb5, 4],
-  ['디자인관', 'arts', 5, 22, 0xeae1cf, 0x8ea7b6, 3],
+  ['디자인관', 'arts', 7, 29, 0xeae1cf, 0x8ea7b6, 3],
   ['예술관', 'arts', 4, 18, 0xd7cabc, 0x95adb4, 4],
 ]) {
   campusProfiles.set(name, { kind, floors, height, color, roof, mode, sign: 26 + campusProfiles.size });
+}
+
+const campusRecords = new Map([
+  ['중앙도서관', '학교 안내 · 지상 10층 / 지하 1층'],
+  ['제1한마생활관', '준공 기록 · 3개 동 · 지상 7층 / 지하 1층'],
+  ['제2한마생활관', '준공 기록 · 지상 12층'],
+  ['제2경상관', '학교 기록 · 지상 5층 / 지하 1층'],
+  ['디자인관', '학교 기록 · 7층까지 확인'],
+  ['문무관', '학교 기록 · 5층까지 확인'],
+  ['제1공학관', '학교 기록 · 7층까지 확인'],
+]);
+
+// Three connected wings in a single mapped footprint. Do not assign A/B/C
+// to individual wings without a plan, or split the saved destruction ID.
+function dormWing(x, z) {
+  return z > 1798 ? 2 : x < -4342 ? 1 : 0;
+}
+
+function campusColumn(batch, x, z, bottom, top) {
+  const segments = 12;
+  for (let i = 0; i < segments; i++) {
+    const a = i * Math.PI * 2 / segments, b = (i + 1) * Math.PI * 2 / segments;
+    batch.face(x + Math.cos(a) * .86, z + Math.sin(a) * .86,
+      x + Math.cos(b) * .86, z + Math.sin(b) * .86, bottom, top, 0xfff4df);
+  }
 }
 
 let hallSteps;
@@ -82,7 +108,20 @@ function campusEntrance(batch, b, profile) {
   const high = crown ? b.h + .85 : civic ? 8 : 4.7;
   if (crown) {
     block(0, .32, base + 4.45, width, high - base - 4.45, .75, steel);
-    face(.74, width * .88, base + 4.45, high - base - 4.45, steel, 3, 4, b.floors - 1);
+    if (kind === 'library') {
+      const lobby = base + 4.45;
+      const ledge = lobby + (high - lobby) * 3 / 9;
+      face(.74, width * .88, lobby, ledge - lobby, steel, 3, 6, 3);
+      face(.74, width * .88, ledge, high - ledge, steel, 3, 4, 6);
+      block(0, .66, ledge - .22, width, .44, 1.45, stone);
+      for (const i of [-1, 0, 1]) {
+        block(i * width * .22, .84, ledge, .22, high - ledge, .31, stone);
+        block(i * width * .176, .22, base, .1, 3.2, .17, steel);
+      }
+      block(0, .23, base + 2.45, width * .88, .12, .16, steel);
+    } else {
+      face(.74, width * .88, base + 4.45, high - base - 4.45, steel, 3, 4, b.floors - 1);
+    }
   }
   for (const side of [-1, 1]) {
     block(side * width * .44, 1.72, base, .48, 3.2, .48, stone);

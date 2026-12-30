@@ -57,3 +57,19 @@ test('deck elevation matches the rendered planks and blends onto land', () => {
   assert.equal(g.campusDeckHeight(-4040, g.deckZ(-4040), 10), 10);
   assert.equal(g.campusDeckHeight(-4020, 2145, 10), 10);
 });
+
+test('Woryeong stays level at both banks, including nearby high-detail triangle vertices', () => {
+  runInContext('pondLevel = 24', g);
+  try {
+    for (const x of [-4039, -4027, -4015]) {
+      assert.equal(g.pondSurface(x, g.deckZ(x), x / 100), 24);
+    }
+    const pond = areas.find(([type, , p]) => type === 'water' && g.pointIn(-4020, 2145, p))[2];
+    for (let i = 0; i < pond.length; i += 2) {
+      assert.equal(g.pondSurface(pond[i] + 12.8, pond[i + 1] - 12.8, 33), 24);
+    }
+    assert.equal(g.pondSurface(-4142, 2128, 33), 33);
+  } finally {
+    runInContext('pondLevel = undefined', g);
+  }
+});

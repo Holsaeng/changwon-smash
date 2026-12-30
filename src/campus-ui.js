@@ -3,11 +3,20 @@ function initCampusUI() {
   const sites = buildings.filter((b) => b.name && campusProfile(b));
   sites.sort((a, b) => campusProfile(a).sign - campusProfile(b).sign);
   sites.forEach((b, i) => list.add(new Option(b.name, i)));
+  const views = $('#campusViews');
+  campusViews.forEach(([name], i) => views.add(new Option(name, i)));
+  views.onchange = () => {
+    const index = Number(views.value);
+    views.selectedIndex = 0;
+    dialog.close();
+    visitCampusView(index);
+  };
   const selected = () => sites[list.selectedIndex];
   list.onchange = () => {
     const b = selected(), profile = campusProfile(b);
-    $('#campusDetail').textContent = '지도 윤곽 · 추정 ' + profile.floors + '층 / ' +
-      profile.height + 'm' + (b.dead ? ' · 파괴됨' : '');
+    const floors = campusRecords.get(b.name) || '추정 ' + profile.floors + '층';
+    $('#campusDetail').textContent = floors + ' · 높이 약 ' + profile.height + 'm (추정)' +
+      (b.dead ? ' · 파괴됨' : '');
   };
   $('#campusOpen').onclick = () => {
     if (inTour() || timeAttack.active) return;
@@ -22,7 +31,9 @@ function initCampusUI() {
   $('#campusGo').onclick = () => {
     const { x, z, name } = selected();
     dialog.close();
-    goTo({ name, x, z, dist: 132, pitch: 0.63, yaw: 1.2 });
+    const profile = campusProfile(selected());
+    const dist = profile.kind === 'dorm' ? 225 : profile.kind === 'library' ? 185 : 132;
+    goTo({ name, x, z, dist, pitch: 0.63, yaw: 1.2 });
   };
   for (const mode of ['walk', 'fly']) {
     $(mode === 'walk' ? '#campusWalk' : '#campusFly').onclick = () => {

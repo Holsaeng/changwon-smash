@@ -297,6 +297,15 @@ function paint(t, hi, lamps) {
   }
   if (window.paintBallparks) window.paintBallparks(g, t);
   paintRoads(g, t.rs, hi);
+  if (hi && t.x === -4096 && t.z === 2048) {
+    g.save();
+    g.translate(-3972, 2116.7);
+    g.rotate(.376);
+    g.fillStyle = '#fff9e0';
+    for (let stripe = -4; stripe <= 4; stripe++) g.fillRect(-1.8, stripe * .85, 3.6, .43);
+    g.fillRect(3.3, -3.6, .42, 7.2);
+    g.restore();
+  }
   if (hi) {
     for (let [k, p] of t.rs) if (k === 'bridge') line(g, p, 10, '#8e98a1');
     // Ground is opaque. Reuse texture alpha as an emissive mask so every
@@ -319,6 +328,14 @@ function paint(t, hi, lamps) {
 let lampBox, lampMaterial;
 function streetLights(t) {
   const lamps = [];
+  // Reuse the pole instances and the baked ground light mask for the plaza.
+  if (typeof campusBoundary === 'function' && campusBoundary(t)) {
+    for (const [px, pz, nz] of [[-4118, 2110, -1], [-4100, 2152, 1], [-4077, 2118, -1],
+      [-4069, 2143, 1], [-4043, 2169, 1], [-4011, 2169, 1], [-3968, 2110, -1], [-3978, 2128, 1]]) {
+      if (px < t.x - 12 || px > t.x + tileSize + 12 || pz < t.z - 12 || pz > t.z + tileSize + 12) continue;
+      lamps.push({ x: px, z: pz - 2.6 * nz, px, pz, nx: 0, nz, y: surface(px, pz) });
+    }
+  }
   for (const [kind, p] of t.rs) {
     const width = roadW[kind];
     if (!['primary', 'secondary', 'tertiary'].includes(kind)) continue;
@@ -431,6 +448,7 @@ function makeGround(t, hi) {
   const lamps = hi ? streetLights(t) : [];
   let m = new T.MeshLambertMaterial({ map: paint(t, hi, lamps) });
   if (t.rs.length) m.onBeforeCompile = shadeRoads;
+  if (hi && t.x === -4096 && t.z === 2048 && typeof shadePond === 'function') m.onBeforeCompile = shadePond;
   let ground = new T.Mesh(geo, m);
   ground.receiveShadow = true;
   ground.userData.terrain = true;
@@ -723,6 +741,19 @@ function forest(t, hi) {
     if (!inside(x, z) || !clear(x, z) || !allowed(x, z) || onRoad(x, z, r)) return;
     if ((x + 1600) ** 2 + (z + 2492) ** 2 < 10816 || (x + 1722) ** 2 + (z + 2301) ** 2 < 6400) return;
     if (x > -4450 && x < -3900 && z > 1600 && z < 2480) r = Math.min(r, 4.7);
+    // Move generated trees off the monument and gate without dropping an
+    // instance or consuming a random number (damage masks use tree indices).
+    if ((x + 4085) ** 2 + (z - 2129) ** 2 < 12 ** 2 ||
+        (Math.abs(x + 3954) < 17 && Math.abs(z - 2122) < 13)) {
+      for (const offset of [-16, 16, -25, 25, -33, 33]) {
+        const nz = z + offset;
+        if (Math.abs(nz - (x < -4000 ? 2129 : 2122)) < 14) continue;
+        if (inside(x, nz) && clear(x, nz) && allowed(x, nz) && !onRoad(x, nz, r)) {
+          z = nz;
+          break;
+        }
+      }
+    }
     let y = surface(x, z);
     if (y < 0.4) return;
     let col = (

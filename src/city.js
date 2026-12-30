@@ -178,13 +178,18 @@ function terrainScale(x, z) {
   const t = (Math.sqrt(d2) - 720) / 680;
   return 1 - 0.24 * t * t * (3 - 2 * t);
 }
-function surface(x, z) {
+function demElevation(x, z) {
   const [u, v] = grid(x, z),
     k = (u | 0) + (v | 0) * meta.width,
     a = u % 1,
     b = v % 1,
     j = k + meta.width;
   return lerp(lerp(heights[k], heights[k + 1], a), lerp(heights[j], heights[j + 1], a), b) * terrainScale(x, z);
+}
+function surface(x, z) {
+  const y = demElevation(x, z);
+  return x > -4100 && x < -3939 && z > 2078 && z < 2236 && typeof pondSurface === 'function'
+    ? pondSurface(x, z, y) : y;
 }
 function land(x, z) {
   let [u, v] = grid(x, z);

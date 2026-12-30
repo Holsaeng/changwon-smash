@@ -1,4 +1,4 @@
-#campusOpen, #campusTrip button, #campus .helpbody button, #campusList {
+#campusOpen, #campusTrip button, #campus .helpbody button, #campus select {
   font: inherit;
   font-weight: 850;
   background: var(--sun);
@@ -27,8 +27,15 @@
 #campus .helpbody div button {
   flex: 1;
 }
-#campusList, #campusTrip #campusEnd, #campus .helpbody #campusFly {
+#campus select, #campusTrip #campusEnd, #campus .helpbody #campusFly {
   background: white;
+}
+#campus select {
+  min-width: 0;
+  width: 100%;
+}
+#campus #campusViews {
+  background: #d7f4ed;
 }
 #campus label, #campus strong {
   font-weight: 850;

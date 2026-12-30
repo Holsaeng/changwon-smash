@@ -10,9 +10,48 @@ const pondDeck = { start: -4039, count: 12, tops: new Float32Array(12).fill(NaN)
 function deckZ(x) {
   return 2165 - (x + 4036) * 0.04;
 }
-let campusPond;
+let campusPond, pondLevel;
 function indexCampusPond(areas) {
   campusPond = areas.find(([kind, , p]) => kind === 'water' && pointIn(-4020, 2145, p))?.[2];
+  if (campusPond && heights) pondLevel = demElevation(-4020, 2145);
+}
+
+// One elevation for the pond and both ends of the bridge. The high-detail
+// terrain spans 12.8 m per cell, so even a diagonal must meet the waterline.
+function pondSurface(x, z, y) {
+  if (!campusPond || pondLevel == null) return y;
+  if (pointIn(x, z, campusPond)) return pondLevel;
+  let d2 = Infinity;
+  const p = campusPond;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const dx = p[i] - p[j], dz = p[i + 1] - p[j + 1];
+    const u = x - p[j], v = z - p[j + 1];
+    const t = clamp((u * dx + v * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    d2 = Math.min(d2, (u - t * dx) ** 2 + (v - t * dz) ** 2);
+  }
+  const blend = clamp((Math.sqrt(d2) - 18.2) / 25, 0, 1);
+  return lerp(pondLevel, y, blend * blend * (3 - 2 * blend));
+}
+
+// Limit the ripple shader to one detailed tile. The cyan pond paint is
+// its mask, leaving texture alpha for night lighting and the sea untouched.
+function shadePond(shader) {
+  shadeRoads(shader);
+  shader.uniforms.pondTime = waterTime;
+  shader.fragmentShader = 'uniform float pondTime;\n' + shader.fragmentShader.replace(
+    '#include <emissivemap_fragment>',
+    `#include <emissivemap_fragment>
+    vec3 pondEye = vViewPosition * mat3(viewMatrix);
+    vec2 pondXY = cameraPosition.xz - pondEye.xz + vec2(4020.,-2145.);
+    if (all(lessThan(abs(pondXY),vec2(38.,47.))) && diffuseColor.g-diffuseColor.r>.12 && diffuseColor.b>diffuseColor.g*.57) {
+      float phase = pondXY.y * 2.6 + sin(pondXY.x * .74 + pondTime * .6);
+      float wave = sin(phase + pondTime) * sin(phase * .63 + pondXY.x * .91 - pondTime * .75 + sin(pondXY.y*.86+pondXY.x));
+      float shine = 1.-abs(normalize(pondEye).y);
+      float nearWater = 1.-smoothstep(110.,450.,length(pondEye));
+      diffuseColor.rgb *= .94 + wave * .095 * nearWater;
+      totalEmissiveRadiance += vec3(.38,.65,.76) * (1.-windowNight*.89) *
+        (shine*shine*.22 + nearWater*.18*smoothstep(.79,.99,wave));
+    }`);
 }
 
 function campusObstacle(x, z) {
@@ -64,7 +103,7 @@ function paintCampusGrounds(g, t, hi) {
     water.addColorStop(1, '#9aceb2');
     g.fillStyle = water;
     g.fill();
-    for (const [width, color] of [[6, '#35736375'], [2, '#cdd5aa']]) {
+    for (const [width, color] of [[10, '#a3dcb742'], [5, '#428779a6'], [2, '#cdd5aa']]) {
       g.strokeStyle = color;
       g.lineWidth = width;
       g.stroke();
@@ -100,6 +139,26 @@ function paintCampusGrounds(g, t, hi) {
     g.fill();
   }
 
+  if (hi) {
+    g.strokeStyle = '#83755f';
+    g.lineWidth = 0.18;
+    g.beginPath();
+    for (let i = 0; i < 24; i++) {
+      const a = i * tau / 24, dx = Math.cos(a), dz = Math.sin(a);
+      g.moveTo(horseBase.x + dx * 9, horseBase.z + dz * 9);
+      g.lineTo(horseBase.x + dx * 12, horseBase.z + dz * 12);
+    }
+    g.stroke();
+    for (const { x, z } of campusGates) {
+      g.save();
+      g.translate(x, z);
+      g.rotate(-gateYaw);
+      g.fillStyle = '#c8bdaa';
+      g.fillRect(-2, -2, 4, 4);
+      g.strokeRect(-1.78, -1.78, 3.56, 3.56);
+      g.restore();
+    }
+  }
   // Keep the existing street asphalt, markings and night shader above these borders.
   for (const [kind, p] of t.rs) {
     if (kind === 'footway') line(g, p, 4.4, '#b19a79');
@@ -121,6 +180,35 @@ function campusMeshHeight(t, pos, n, x, z) {
 }
 
 let campusBox, campusStone;
+function campusStoneMaterial() {
+  const material = new T.MeshLambertMaterial();
+  // Only the two blue panels use the plaque texture. Keep the entire
+  // group in one instanced draw with the paving, statue and bridge.
+  if (typeof document.createElement !== 'function') return material;
+  const plaque = canvas(128, 512);
+  const ctx = plaque.getContext('2d');
+  ctx.fillStyle = '#173e69';
+  ctx.fillRect(0, 0, 128, 512);
+  ctx.strokeStyle = '#e6ce96';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(6, 6, 116, 500);
+  ctx.fillStyle = '#fff9de';
+  ctx.font = '900 88px sans-serif';
+  ctx.textAlign = 'center';
+  Array.from('경남대학교').forEach((letter, i) => ctx.fillText(letter, 64, 94 + i * 96));
+  material.map = new T.CanvasTexture(plaque);
+  material.map.colorSpace = T.SRGBColorSpace;
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', '')
+      .replace('#include <color_fragment>', `
+        #include <color_fragment>
+        if (diffuseColor.b > .95 && diffuseColor.r < .005)
+          diffuseColor.rgb = texture2D(map, vMapUv).rgb;
+      `);
+  };
+  return material;
+}
 function addCampusGrounds(t, pos, n) {
   if (!campusBoundary(t)) return;
   const owns = (x, z) => x >= t.x && x < t.x + tileSize && z >= t.z && z < t.z + tileSize;
@@ -136,7 +224,8 @@ function addCampusGrounds(t, pos, n) {
     const y = height(x, z);
     box(x, y + 2.4, z, 2.8, 7.2, 2.8, 0xddd3bf, gateYaw);
     box(x, y + 6.2, z, 3.2, 0.5, 3.2, 0x616a74, -0.38);
-    box(x + 1.32, y + 3.6, z + 0.53, 0.11, 3.5, 1.15, 0x245482, -0.38);
+    // Pure blue marks the plaque in the shared stone shader.
+    box(x + 1.36, y + 3.6, z + 0.55, 0.12, 4.55, 1.25, 0x0000ff, gateYaw);
   }
 
   if (owns(-4085, 2129)) {
@@ -150,14 +239,25 @@ function addCampusGrounds(t, pos, n) {
     box(-4086.9, y + 3.6, 2129, 0.5, 2.2, 0.55, bronze, 0, -0.55);
     for (const side of [-1, 1]) {
       const z = 2129 + side * 0.53;
+      box(-4083.86, y + 8.05, 2129 + side * 0.28, 0.2, 0.54, 0.16, bronze, 0, 0.23);
+      box(-4082.83, y + 4.52 + side * 0.23, z, 0.47, 0.32, 0.38, 0x304241, 0, -0.25);
       box(-4085.7, y + 3.25, z, 0.55, 1.8, 0.5, bronze, 0, -0.25);
       box(-4083.4, y + 5.5 + side * 0.23, z, 1.7, 0.4, 0.4, bronze, 0, -0.13);
       box(-4082.7, y + 5 + side * 0.23, z, 0.34, 1, 0.34, bronze, 0, -0.25);
     }
+    for (let i = 0; i < 5; i++) {
+      box(-4084.52 - i * 0.17, y + 7.52 - i * 0.36, 2129,
+        0.86, 0.48, 0.68, i % 2 ? 0x344949 : 0x39504c, 0, 0.46);
+    }
   }
 
-  // Pond crossing on the east-west footway, and terraced seating on
-  // the west edge of the main field. Terrain samples stay unmodified.
+  // Stone-backed seating along the plaza and at both bridge approaches.
+  for (const [x, z] of [[-4115, 2111], [-4104, 2151], [-4045, 2168], [-4011, 2167]]) {
+    if (!owns(x, z)) continue;
+    const y = height(x, z);
+    box(x, y + .18, z, 2.2, .52, .62, 0x936248, -.16);
+    box(x, y + .68, z + (z < 2130 ? -.32 : .32), 2.2, .5, .12, 0x714738, -.16);
+  }
   for (let i = 0; i < pondDeck.count; i++) {
     const x = pondDeck.start + 1 + i * 2, z = deckZ(x);
     if (!owns(x, z)) continue;
@@ -166,7 +266,8 @@ function addCampusGrounds(t, pos, n) {
     box(x, y, z, 2.01, 0.82, 3.8, 0xac7851, 0.04);
     for (const side of [-1, 1]) {
       box(x, y + 0.85, z + side * 1.8, 0.19, 1.2, 0.19, 0x564639);
-      box(x, y + 1.46, z + side * 1.8, 2.05, 0.16, 0.18, 0x795538, 0.04);
+      // The level span fits one tile. Share a rail across each pair of planks.
+      if (i % 2 === 0) box(x + 1, y + 1.46, deckZ(x + 1) + side * 1.8, 4.05, 0.16, 0.18, 0x795538, 0.04);
     }
   }
   for (let i = 0; i < 12; i++) {
@@ -180,7 +281,7 @@ function addCampusGrounds(t, pos, n) {
   }
   if (!pieces.length) return;
   campusBox ??= new T.BoxGeometry();
-  campusStone ??= new T.MeshLambertMaterial();
+  campusStone ??= campusStoneMaterial();
   const mesh = new T.InstancedMesh(campusBox, campusStone, pieces.length);
   const matrix = new T.Matrix4(), scale = new V(), color = new T.Color(), rotation = new T.Euler();
   pieces.forEach(([x, y, z, w, h, d, tint, yaw, tilt], index) => {

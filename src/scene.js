@@ -440,6 +440,7 @@ function captureCanvasDataURL() {
   aimRing.visible = false;
   if (selectedShape) selectedShape.visible = false;
   try {
+    cullCityMeshes();
     renderer.render(scene, camera);
     return world.toDataURL('image/png');
   } finally {
@@ -814,8 +815,36 @@ function loadTile(t, lod) {
   makeGround(t, hi);
   makeBlocks(t, hi);
   forest(t, hi);
-  for (const child of t.group.children) addCloudShade(child.material);
+  for (const child of t.group.children) {
+    addCloudShade(child.material);
+    if (child === t.caps || child === t.trunks) continue;
+    const source = child.isInstancedMesh ? child : child.geometry;
+    source.computeBoundingBox();
+    child.userData.cityBounds = source.boundingBox;
+  }
+  if (t.treeData) {
+    // Include fallen and temporarily hidden trees so repairs can reappear.
+    const bounds = new T.Box3();
+    for (const tree of t.treeData) {
+      const reach = tree.h + tree.r * 2 + 2;
+      bounds.expandByPoint(_minV.set(tree.x - reach, tree.y - reach, tree.z - reach));
+      bounds.expandByPoint(_maxV.set(tree.x + reach, tree.y + reach, tree.z + reach));
+    }
+    t.caps.userData.cityBounds = bounds;
+    if (t.trunks) t.trunks.userData.cityBounds = bounds;
+  }
   shadowDirty = true;
+}
+
+// Three's bounding spheres span the full tile diagonal. At steep and narrow
+// camera angles they often include whole city blocks behind the camera.
+// These meshes are in world coordinates. Never clip a pending shadow pass.
+function cullCityMeshes() {
+  const shadows = renderer.shadowMap.needsUpdate || sun.shadow.needsUpdate;
+  for (const t of active) for (const mesh of t.group.children) {
+    const bounds = mesh.userData.cityBounds;
+    if (bounds) mesh.visible = (shadows && mesh.castShadow) || frustum.intersectsBox(bounds);
+  }
 }
 function refreshTiles(instant = false) {
   let factor = Math.max(36, cam.dist * 0.07);
@@ -1168,6 +1197,7 @@ function tick(now) {
   if (tour.stage || tourPins.length) updateTourPins();
   showLabels();
   adjustHUD();
+  cullCityMeshes();
   renderer.render(scene, camera);
   if (typeof idxDirty !== 'undefined') idxDirty.clear();
   requestAnimationFrame(tick);
