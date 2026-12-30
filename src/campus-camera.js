@@ -16,10 +16,16 @@ const campusViews = [
   ['생활관 중정', -4314, 1795, 16, -4342, 1764, 10],
   ['본관에서 내려다본 광장', -4139, 2129, 10, -4085, 2129, 2],
   // Oblique photographs use an absolute camera elevation and fitted lens.
-  // See docs/campus-10.md for reference dimensions and residuals.
-  ['본관 북동쪽 전경', -4044, 2058, { y: 54.14, yaw: 2.3198, tilt: .074, fov: 67.88 }],
-  ['공과대에서 본 캠퍼스', -4027, 2252, { y: 87.91, yaw: .8421, tilt: -.24586, fov: 51.3 }],
-  ['본관 중앙 현관', -4090, 2136.16, { y: 34.33, yaw: 1.42822, tilt: .11598, fov: 29.04 }],
+  // See docs/campus-11.md for reference dimensions and residuals.
+  ['본관 북동쪽 전경', -4058.19, 2065.27, { y: 53.10, yaw: 2.34665, tilt: .08469, fov: 74.31 }],
+  ['공과대에서 본 캠퍼스', -4023.87, 2256.19, { y: 72.93, yaw: .84170, tilt: -.16428, fov: 50.26 }],
+  ['본관 중앙 현관', -4083.19, 2137.57, { y: 31.87, yaw: 1.41997, tilt: .15281, fov: 24.38 }],
+  // Eye-level approaches. Heights are relative to the terrain, unlike the drone poses.
+  ['본관 계단 왼쪽', -4119, 2149, 2.1, -4134, 2142, 7],
+  ['중앙도서관 진입로', -4289, 2083, 2.2, -4327, 2079, 15],
+  ['제1생활관 출입구', -4322, 1783, 2.1, -4330, 1758, 7],
+  ['월영교 서쪽 입구', -4045, 2165.75, 2, -4013.3, 2163.6, .8],
+  ['월영교 동쪽 입구', -4007, 2163.17, 2, -4038.3, 2165.3, .8],
 ];
 
 function visitCampusView(index) {

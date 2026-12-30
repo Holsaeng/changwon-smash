@@ -62,3 +62,35 @@ test('each dorm stair enclosure sits within its original footprint at both detai
     }
   }
 });
+
+function hasGrid(mesh, columns, rows, mode) {
+  for (let i = 0; i < mesh.uv.length; i += 3) {
+    if (mesh.uv[i] === columns && mesh.uv[i+1] === rows && Math.round(mesh.uv[i+2]) === mode) return true;
+  }
+  return false;
+}
+
+test('library tower, humanities end wall and dorm wings use distinct window grids', () => {
+  const library = meshes(5376), humanities = meshes(5382), dorm = meshes(5379);
+  for (const lod of ['near', 'far']) {
+    assert.ok(hasGrid(library[lod], 5, 6, 1));
+    assert.ok(hasGrid(library[lod], 6, 6, 1));
+    assert.ok(hasGrid(humanities[lod], 4, 5, 4));
+  }
+  assert.ok(hasGrid(dorm.near, 1, 5, 4));
+  assert.ok(hasGrid(dorm.near, 6, 5, 1));
+});
+
+test('both LODs keep the engineering terraces and the overhanging arts roof', () => {
+  const engineering = meshes(5384), arts = meshes(5386);
+  const levels = ({ b }, mesh) => new Set(mesh.pos.filter((_, i) => i%3 === 1)
+    .map(y => Math.round((y - b.y)*100)));
+  assert.equal(engineering.b.floors, 10);
+  for (const lod of ['near', 'far']) {
+    const roofs = levels(engineering, engineering[lod]);
+    for (const h of [2800, 4000, 4250]) assert.ok(roofs.has(h));
+    assert.ok(levels(arts, arts[lod]).has(2925));
+  }
+  const sign = engineering.near.uv.findIndex((v, i) => i%3 === 2 && v === 25);
+  assert.equal(engineering.near.pos[sign-1], engineering.b.y + engineering.b.h);
+});

@@ -1,7 +1,7 @@
 // Source notes and limits: docs/campus-10.md. Heights in metres are estimates.
 const campusProfiles = new Map();
 for (const [name, kind, floors, height, color, roof, mode] of [
-  ['본관', 'hall', 4, 21, 0xc9cacc, 0x969fa7, 1],
+  ['본관', 'hall', 4, 21, 0xc9cacc, 0x659c81, 1],
   // https://library.kyungnam.ac.kr/webcontent/info/29 confirms 10F + B1.
   // Only above-ground floors are rendered. The 38 m roofline is estimated.
   ['중앙도서관', 'library', 10, 38, 0xe2e2e0, 0x7fa994, 1],
@@ -10,11 +10,11 @@ for (const [name, kind, floors, height, color, roof, mode] of [
   ['제2한마생활관', 'dorm', 12, 40, 0xb17760, 0x80a199, 1],
   ['법정관', 'faculty', 5, 20, 0xd0ab93, 0xadb6b0, 4],
   ['제2경상관', 'faculty', 5, 20, 0xdec5aa, 0x96b0aa, 4],
-  ['고운관(인문관)', 'faculty', 7, 28, 0xc6c7cc, 0xa5adae, 4],
+  ['고운관(인문관)', 'faculty', 5, 20, 0xc6c7cc, 0x76a78a, 4],
   ['교육관', 'faculty', 5, 20, 0xc99e87, 0x98b6ac, 1],
   ['한마미래관', 'arts', 6, 25, 0x77aca5, 0xb6c8ca, 3],
   ['문무관', 'faculty', 5, 20, 0xd9b79f, 0xa6bfb9, 1],
-  ['제1공학관', 'lab', 7, 29, 0xb57555, 0x9faaa5, 1],
+  ['제1공학관', 'lab', 10, 40, 0xae6447, 0xb3afa5, 1],
   ['제2공학관', 'lab', 5, 21, 0xddcbbc, 0xa3b2b1, 4],
   ['성훈관(제3공학관)', 'lab', 5, 22, 0xd8b6a2, 0x9bbcae, 4],
   ['제4공학관', 'lab', 5, 21, 0xe5d7cb, 0x9fafae, 4],
@@ -36,7 +36,8 @@ const campusRecords = new Map([
   ['제2경상관', '학교 기록 · 지상 5층 / 지하 1층'],
   ['디자인관', '학교 기록 · 7층까지 확인'],
   ['문무관', '학교 기록 · 5층까지 확인'],
-  ['제1공학관', '학교 기록 · 7층까지 확인'],
+  ['제1공학관', '학교 기록 · 10층까지 확인'],
+  ['고운관(인문관)', '학교 기록 · 5층까지 확인'],
 ]);
 
 // www.kyungnam.ac.kr/dorm/3161/subview.do and campus paper photo #3128.
@@ -64,15 +65,42 @@ function campusDorm(batch, b, hi, profile) {
     const cx = (x + u) / 2, cz = (z + v) / 2, w = Math.hypot(u - x, v - z);
     const wing = dormWing(cx, cz);
     const wall = first ? [0xaa6851, 0x9f5d50, 0xb36956][wing] : b.color;
-    const count = Math.max(1, Math.round(w / (first ? 3.25 : 3.55)));
-    const mode = w < 2.7 ? 0 : 1 + (i % 40) / 128;
+    const count = Math.max(1, Math.round(w / (first ? [3.3, 3.05, 3.65][wing] : 3.55)));
+    const mode = w < 2.7 ? 0 : (first && wing !== 2 ? 1 : 4) + (i % 40) / 128;
     if (hi) {
       const angle = -Math.atan2(v - z, u - x);
       batch.face(x, z, u, v, b.low, b.y, 0x8d817a);
-      batch.face(x, z, u, v, b.y, plinth, first ? 0xb68a80 : wall, mode, count, first ? 2 : 1);
+      batch.face(x, z, u, v, b.y, plinth, first ? 0xc09891 : wall, mode, count, first ? 2 : 1);
       batch.face(x, z, u, v, plinth, top - .4, wall, mode, count, b.floors - (first ? 2 : 1));
-      batch.box(cx, top - .4, cz, w, .78, .23, angle, wall, 0xb5b0aa);
-      if (w > 8) batch.box(cx, plinth - .13, cz, w, .17, .35, angle, 0xd2beb1);
+      if (w > 6) batch.box(cx, top - .4, cz, w, .78, .23, angle, wall, 0xb5b0aa);
+      else batch.face(x, z, u, v, top - .4, top + .38, wall);
+      if (w > 8) {
+        const nx = (v - z) / w, nz = (x - u) / w;
+        batch.face(x + nx*.11, z + nz*.11, u + nx*.11, v + nz*.11, plinth - .14, plinth + .03, 0xe4d8cd);
+        // #3128: a tall narrow strip of stair windows above the green canopy.
+        const door = first && Math.hypot(cx + 4329.8, cz - 1758) < 1;
+        const stair = first ? door || (cx < -4348 && nx > .9 && w > 15) : w > 40;
+        // Low transoms on the short outer wing. Keep the frames in this batch.
+        if (first && wing === 2 && nx > .4) {
+          for (let n = 0; n < count; n++) {
+            const sx = x + (u-x)*(n+.5)/count + nx*.045;
+            const sz = z + (v-z)*(n+.5)/count + nz*.045;
+            const span = w/count * .38;
+            for (let row = 2; row < b.floors; row++) {
+              const sill = b.y + floor*(row + .31);
+              batch.face(sx + nz*span, sz - nx*span, sx - nz*span, sz + nx*span, sill, sill + .075, 0xeee5d8);
+            }
+          }
+        }
+        if (stair) {
+          const r = door ? 0 : -w * .3;
+          const sx = cx - nz*r, sz = cz + nx*r;
+          batch.box(sx + nx*.27, plinth, sz + nz*.27, 3.2, top - plinth + .56, .65, angle, wall, b.roof);
+          batch.face(sx + nx*.62 + nz*1.12, sz + nz*.62 - nx*1.12,
+            sx + nx*.62 - nz*1.12, sz + nz*.62 + nx*1.12,
+            plinth, top - .4, 0xa47367, 4, 1, b.floors - (first ? 2 : 1));
+        }
+      }
     } else {
       batch.face(x, z, u, v, b.low, top, wall, mode, count, b.floors, (b.low - b.y) / floor);
     }
@@ -94,18 +122,30 @@ function campusLibrary(batch, b, hi, profile) {
     const j = (i + 2) % p.length;
     const x = p[i], z = p[i + 1], u = p[j], v = p[j + 1];
     const dx = u - x, dz = v - z, length = Math.hypot(dx, dz);
-    const count = Math.max(1, Math.round(length / 4.3));
+    const east = dz / length > .9 && length > 14;
+    const count = east ? (length > 23 ? 5 : 3) : Math.max(1, Math.round(length / 4.3));
     batch.face(x, z, u, v, b.low, b.y, shadow);
-    batch.face(x, z, u, v, b.y, podium, b.color, 1 + i / 128, count, 4);
+    batch.face(x, z, u, v, b.y, podium, east ? 0xcac6c4 : b.color, 1 + i / 128, count, 4);
     if (!hi) continue;
     const angle = -Math.atan2(dz, dx);
-    batch.box((x + u) / 2, podium - .2, (z + v) / 2, length, .72, .25, angle, stone);
+    if (east) batch.box((x + u) / 2, podium - .2, (z + v) / 2, length, .72, .25, angle, stone);
+    else batch.face(x, z, u, v, podium, podium + .52, stone);
     // Solid bays overhang the dark entrance level along the east frontage.
-    if (dz / length > .9 && length > 14) {
-      for (let n = 0; n < count; n += 2) {
-        const t = (n + .5) / count;
-        batch.box(x + dx*t + .51, b.y + 4, z + dz*t, length/count * .95, podium - b.y - 3.8,
-          1.3, angle, b.color, stone);
+    if (east) {
+      const nx = dz / length, nz = -dx / length;
+      for (let n = 0; n <= count; n++) {
+        const t = n / count, corner = n === 0 || n === count;
+        const width = length/count * (corner ? .25 : .46);
+        const offset = n === 0 ? width/2 : n === count ? -width/2 : 0;
+        const rx = x + dx*t - nz*offset, rz = z + dz*t + nx*offset;
+        batch.box(rx + nx*.74, b.y + 4, rz + nz*.74, width, podium - b.y - 3.83,
+          1.7, angle, b.color, stone);
+        if (corner) batch.box(rx + nx*.66, b.low, rz + nz*.66, .52, b.y + 4 - b.low, .62, angle, stone);
+      }
+      // Three recessed window bands wrap around each projecting end bay.
+      for (let row = 1; row <= 3; row++) {
+        const y = b.y + (podium - b.y) * row/4;
+        batch.face(x + nx*.16, z + nz*.16, u + nx*.16, v + nz*.16, y - .32, y + .44, shadow);
       }
     }
   }
@@ -117,21 +157,26 @@ function campusLibrary(batch, b, hi, profile) {
     const [x, z] = point(r, f);
     batch.box(x, y, z, w, h, d, angle, color, top);
   };
-  const sides = [point(-10, 10), point(10, 10), point(10, -10), point(-10, -10)];
+  const sides = [point(-12, 8), point(12, 8), point(12, -8), point(-12, -8)];
   for (let i = 0; i < 4; i++) {
     const [x, z] = sides[i], [u, v] = sides[(i + 1) % 4];
-    batch.face(x, z, u, v, podium, crown - 2, shadow, 1 + i / 128, 6, 6);
+    const bays = i % 2 ? 6 : 5;
+    batch.face(x, z, u, v, podium, crown - 2, shadow, 1 + i / 128, bays, 6);
     if (!hi) continue;
-    for (let n = 1; n < 6; n++) {
-      const r = (n - 3) * (20 / 6);
-      if (i % 2) block(i === 1 ? 10.4 : -10.4, r, podium, 1.1, crown - podium - 2, 1.55, stone);
-      else block(r, i ? -10.4 : 10.4, podium, 1.55, crown - podium - 2, 1.1, stone);
+    for (let n = 1; n < bays; n++) {
+      const r = (n / bays - .5) * (i % 2 ? 16 : 24);
+      if (i % 2) block(i === 1 ? 12.3 : -12.3, r, podium, .8, crown - podium - 2, 1.65, stone);
+      else block(r, i ? -8.5 : 8.5, podium, 2.15, crown - podium - 2, 1.2, stone);
     }
   }
-  block(0, 0, crown - 2, 22.8, 2, 22.8, stone, b.roof);
+  block(0, 0, crown - 2, 25.8, 2, 18.8, stone, b.roof);
   block(0, -2, crown, 8.8, 1.35, 7, b.color, stone);
   if (!hi) return;
-  batch.face(...point(-9, 11.45), ...point(9, 11.45), crown - 2, crown, stone, profile.sign);
+  batch.face(...point(-8.3, 9.45), ...point(8.3, 9.45), crown - 2, crown, stone, profile.sign);
+  for (const side of [-1, 1]) {
+    for (let n = 0; n < 6; n++)
+      block(side*10.15, 8.58, podium + (crown - 2 - podium)*n/6, 3.85, 1.12, 1.28, shadow, stone);
+  }
   // The DEM drops towards the forecourt. Extend the glazed lobby down to
   // grade, leaving the upper floor heights unchanged.
   const front = 21.44;
@@ -143,6 +188,8 @@ function campusLibrary(batch, b, hi, profile) {
   for (let i = -3; i <= 3; i++) block(i * 2, front + .33, sill, .12, glazing, .16, stone);
   block(0, front + .33, sill + 2.65, 12.1, .14, .2, stone);
   block(0, front + 1.2, sill + 3.7, 14.4, .35, 3.2, b.color, stone);
+  for (const side of [-1, 1])
+    block(side*6.35, front + 1, sill - .4, .55, 4.1, 2.18, b.color);
 }
 
 function campusColumn(batch, x, z, bottom, top) {
@@ -158,11 +205,14 @@ function campusColumn(batch, x, z, bottom, top) {
 // and dimensions for mesh placement, head height and pedestrian clearance.
 const hallEntry = {
   x: -4142.25, z: 2128.65, cos: .9905, sin: .1378,
-  // The two flight widths and split are estimates from the 2023 frontal photograph.
-  landingHalf: 15.4, stairHalf: 13.5, upperHalf: 11.2, top: 5.675, bottom: 16,
-  level: 3.65, steps: 33, lowerSteps: 18, parapet: .68, roofRoom: 3.5,
+  // Photo estimates. Keep both outer aisles open at r = ±10.04.
+  landingHalf: 15.4, stairHalf: 13.8, upperHalf: 10.45, top: 5.675, bottom: 16,
+  level: 3.65, steps: 33, lowerSteps: 20, parapet: 1.6, roofRoom: 3.5,
+  lowerLip: .42, upperLip: 1.24, roofSetback: 10,
+  get pedestal() { return this.stairHalf + this.parapet / 2; },
   // https://www.joongang.co.kr/article/25183121
-  columns: [-12.55, -7.53, -2.51, 2.51, 7.53, 12.55], row: 4.45, plinth: 1.2,
+  // Estimated pitch from the four exposed shafts in the frontal photo.
+  columns: [-14.7, -8.82, -2.94, 2.94, 8.82, 14.7], row: 4.45, plinth: 1.2,
   shaft: 6.85, diameter: .7,
   get split() { return this.bottom - (this.bottom - this.top) * this.lowerSteps / this.steps; },
 };
@@ -203,7 +253,6 @@ function hallObstacle(x, z) {
         side <= h.stairHalf + h.parapet + walkerRadius) return true;
     if (side >= h.stairHalf - walkerRadius && side <= h.stairHalf + h.parapet + walkerRadius) return true;
   }
-  if (Math.abs(side - 13.9) <= .8 + walkerRadius && Math.abs(f - 5.1) <= .74 + walkerRadius) return true;
   const clearance = h.plinth / 2 + walkerRadius;
   if (Math.abs(f - h.row) < clearance) {
     for (const center of h.columns) if (Math.abs(r - center) < clearance) return true;
@@ -236,7 +285,7 @@ function hallStairMesh(batch, foot, rise, hi) {
     batch.tri(...a, ...b, ...c, color);
     batch.tri(...a, ...c, ...d, color);
   };
-  const flight = (front, back, half, low, high, count) => {
+  const flight = (front, back, half, low, high, count, lip) => {
     const stone = 0xc4c5c8;
     if (hi) {
       for (let i = 0; i < count; i++) {
@@ -253,16 +302,70 @@ function hallStairMesh(batch, foot, rise, hi) {
     for (const side of [-1,1]) {
       const inner = side * half, outer = side * (half + h.parapet);
       const left = Math.min(inner,outer), right = Math.max(inner,outer);
-      const base = foot - 3, a = low + 1, b = high + 1;
-      batch.face(...hallPoint(left,front), ...hallPoint(right,front), base, a, stone, 6, 1, 4);
-      quad(vertex(left,front,a), vertex(left,back,b), vertex(right,back,b), vertex(right,front,a), 0xe3e1dc);
-      quad(vertex(left,back,base), vertex(left,back,b), vertex(left,front,a), vertex(left,front,base), stone);
-      quad(vertex(right,front,base), vertex(right,front,a), vertex(right,back,b), vertex(right,back,base), stone);
+      // Two level retaining walls, visible from the northeast in the university photo.
+      const base = foot - 3, cap = high + lip, tile = hi ? 6 : 0;
+      batch.face(...hallPoint(left,front), ...hallPoint(right,front), base, cap, stone, tile, 2, 12);
+      quad(vertex(left,front,cap), vertex(left,back,cap), vertex(right,back,cap), vertex(right,front,cap), 0xe3e1dc);
+      batch.face(...hallPoint(left,back), ...hallPoint(left,front),base,cap,stone,tile,6,12);
+      batch.face(...hallPoint(right,front), ...hallPoint(right,back),base,cap,stone,tile,6,12);
+      batch.face(...hallPoint(right,back), ...hallPoint(left,back),high,cap,stone);
     }
   };
   const middle = foot + rise * h.lowerSteps / h.steps;
-  flight(h.bottom, h.split, h.stairHalf, foot, middle, h.lowerSteps);
-  flight(h.split, h.top, h.upperHalf, middle, foot + rise, h.steps - h.lowerSteps);
+  flight(h.bottom, h.split, h.stairHalf, foot, middle, h.lowerSteps, h.lowerLip);
+  flight(h.split, h.top, h.upperHalf, middle, foot + rise, h.steps - h.lowerSteps, h.upperLip);
+}
+
+// Paired bronzes at the foot of each wall. Approximate silhouettes only:
+// the 2023 front view gives the poses, the 2018 oblique view the depth.
+function hallBronzes(batch, base) {
+  const h = hallEntry;
+  // Taper each limb toward both ends. Three sides keep all four figures
+  // inside the shared near-detail budget. Points are [across, depth, up].
+  const part = (side, a, b, radius, color = 0x577467) => {
+    const point = ([r,f,y]) => {
+      const [x,z] = hallPoint(side*h.pedestal + r,h.bottom-.8+f);
+      return [x,base+y,z];
+    };
+    const start = point(a), end = point(b);
+    const dir = new T.Vector3(...end).sub(new T.Vector3(...start)).normalize();
+    const u = new T.Vector3(0,0,1);
+    if (Math.abs(dir.z) > .9) u.set(1,0,0);
+    u.cross(dir).normalize();
+    const v = new T.Vector3().crossVectors(dir,u);
+    const mid = new T.Vector3(...start).lerp(new T.Vector3(...end),.5);
+    const ring = [0,1,2].map(i => {
+      const angle = i*Math.PI*2/3;
+      return mid.clone().addScaledVector(u,Math.cos(angle)*radius)
+        .addScaledVector(v,Math.sin(angle)*radius).toArray();
+    });
+    for (let i=0; i<3; i++) {
+      const p = ring[i], q = ring[(i+1)%3];
+      batch.tri(...start,...q,...p,color);
+      batch.tri(...end,...p,...q,color);
+    }
+  };
+  for (const side of [-1,1]) {
+    const limb = (a,b,r) => part(side,a,b,r);
+    // A seated figure to the left, a crouching one to the right.
+    const hip = [.31,.17,.66], neck = [.24,.21,1.31];
+    limb([.32,.17,.47],[.23,.21,1.48],.35);
+    part(side,[.23,.21,1.24],[.28,.22,1.69],.21,0x71897b);
+    for (const sign of [-1,1]) {
+      const knee = [.45+sign*.16,.48,.61];
+      limb(hip,knee,.16);
+      limb(knee,[.43+sign*.23,.4,0],.14);
+    }
+    limb(neck,[.55,.48,.63],.15);
+    // The standing pair have different gestures in the two photographs.
+    const waist = [-.31,-.2,1.11], shoulder = [-.27,-.13,1.84];
+    limb([-.32,-.2,.85],[-.26,-.13,2.07],.37);
+    part(side,[-.27,-.13,1.83],[-.25,-.12,2.29],.22,0x71897b);
+    limb(waist,[-.61,-.35,0],.19);
+    limb(waist,[-.05,-.12,0],.19);
+    limb(shoulder,[.25,.09,1.18],.15);
+    limb(shoulder,side>0 ? [.14,-.06,2.55] : [-.33,.85,1.99],.13);
+  }
 }
 
 // 2023 reference: https://www.fnnews.com/news/202308120801097934
@@ -275,6 +378,17 @@ function buildCampusHall(batch, b, hi) {
     batch.box(x, y + level, z, w, height, depth, -1.709, color, top);
   };
   const stone = b.color, trim = 0xe0deda, dark = 0x91959a;
+  const panel = (r, f, base, w, height, color, mode = 0, across = 1, rows = 1) => {
+    batch.face(...hallPoint(r-w/2,f), ...hallPoint(r+w/2,f), y+base, y+base+height, color, mode, across, rows);
+  };
+  // Only the front and two returns of a projecting pier are exposed.
+  const pier = (r, f, base, width, height, color) => {
+    panel(r,f,base,width,height,color,6,1,Math.round(height/.68));
+    for (const side of [-1,1]) {
+      const edge = r + side*width/2;
+      batch.face(...hallPoint(edge,side>0?f:0), ...hallPoint(edge,side>0?0:f),y+base,y+base+height,dark);
+    }
+  };
   for (let i = 0; i < p.length; i += 2) {
     const j = (i + 2) % p.length, x = p[i], z = p[i+1], u = p[j], v = p[j+1];
     const length = Math.hypot(u-x,v-z), bays = Math.round(length / 3.2);
@@ -284,24 +398,33 @@ function buildCampusHall(batch, b, hi) {
     batch.face(x,z,u,v,y+roof-.95,y+roof,trim,6,bays*3,2);
     if (hi && length > 10) {
       const ox = (v-z)/length, oz = (x-u)/length;
-      batch.box((x+u)/2+ox*.1, y+roof-1.18, (z+v)/2+oz*.1, length,.23,.5,
-        -Math.atan2(v-z,u-x),dark);
+      batch.face(x+ox*.35,z+oz*.35,u+ox*.35,v+oz*.35,y+roof-1.18,y+roof-.95,dark);
     }
   }
   batch.top(p,b.tri,y+roof,b.roof,hi ? 6 : 0);
-  block(0,-12,roof,25,h.roofRoom,8,stone,b.roof);
+  // Four openings in two pairs and a projecting band on the 2018 roof room.
+  // https://www.kyungnam.ac.kr/bbs/ko/1125/85956/artclView.do
+  const front = -h.roofSetback;
+  block(0,front-4,roof,23,h.roofRoom,8,stone,b.roof);
+  // Light strip in front of the roof room on the green waterproofing.
+  block(0,front+1.5,roof,23,.045,3,trim);
+  if (hi) {
+    block(0,front-4,roof+2.55,24,.38,9,trim);
+    for (const side of [-1,1]) panel(side*7.15,front+.035,roof+.18,6.3,2.32,0x5b5f66,2,2);
+  }
   const foot = surface(...hallPoint(0,h.bottom)), rise = y + h.level - foot;
   hallSteps = { b, foot, rise };
   hallStairMesh(batch,foot,rise,hi);
   block(0,2.7,-6,h.landingHalf*2,h.level+6,(h.top-2.7)*2,stone,trim);
+  const shelf = foot + rise*h.lowerSteps/h.steps + h.lowerLip - y;
   for (const side of [-1,1]) {
     const width = h.stairHalf - h.upperHalf;
     block(side*(h.upperHalf+h.parapet+width/2),(h.split+h.top)/2,-6,width,
-      h.level+6,h.split-h.top,stone,trim);
+      shelf+6,h.split-h.top,stone,trim);
   }
   const bottom = h.level+.48, top = bottom+h.shaft, beam = top+.38;
-  block(0,2.7,beam,31,1.17,6.5,stone);
-  block(0,2.7,beam+1.17,31.7,.27,6.8,trim);
+  block(0,2.7,beam,31,1.02,6.5,stone);
+  block(0,2.7,beam+1.02,31.7,.32,6.8,trim);
   for (const r of h.columns) {
     if (hi) {
       block(r,h.row,h.level,h.plinth,.48,h.plinth,stone,trim);
@@ -311,34 +434,97 @@ function buildCampusHall(batch, b, hi) {
   }
   if (!hi) return;
   // Shallow ribs cast shadows into the top-floor window reveals.
-  for (let i = -4; i <= 4; i++) {
-    block(i*3.12,.22,beam+1.44,.7,roof-beam-2.39,.62,stone);
-  }
+  panel(0,.085,beam+1.34,24,roof-beam-2.29,stone,1,10);
+  for (let i = -4; i <= 4; i++) pier(i*2.4,.66,beam+1.34,.62,roof-beam-2.29,stone);
+  panel(0,5.97,beam,31,1.02,stone,6,31,2);
   // A box has no underside in Batch. Close the canopy with a downward face.
   const soffit = (r,f) => {
     const [x,z] = hallPoint(r,f);
     return [x,y+beam,z];
   };
   const a = soffit(-15.5,0), c = soffit(15.5,5.95);
-  batch.tri(...a,...c,...soffit(15.5,0),dark,6,0,0,24,5,24,0);
-  batch.tri(...a,...soffit(-15.5,5.95),...c,dark,6,0,0,0,5,24,5);
-  for (const r of [-7.5,-2.5,2.5,7.5]) block(r,.46,h.level,.62,beam-h.level,.8,stone);
+  batch.tri(...a,...c,...soffit(15.5,0),0x666a6c,6,0,0,25,5,25,0);
+  batch.tri(...a,...soffit(-15.5,5.95),...c,0x666a6c,6,0,0,0,5,25,5);
+  // Bright lower edges of the recessed ceiling grid, facing the walker.
+  const rib = (r,f,w,d) => {
+    const point = (s,t) => { const p = soffit(s,t); p[1] -= .085; return p; };
+    const p = point(r,f), q = point(r+w,f+d);
+    batch.tri(...p,...q,...point(r+w,f),trim);
+    batch.tri(...p,...point(r,f+d),...q,trim);
+  };
+  for (let i=1; i<25; i++) rib(-15.55+i*1.24,0,.1,5.95);
+  for (let i=1; i<=5; i++) rib(-15.5,i*1.19-.1,31,.1);
+  for (const r of [-7.5,-2.5,2.5,7.5]) pier(r,.86,h.level,.62,beam-h.level,stone);
   for (const r of [-5,0,5]) {
-    batch.face(...hallPoint(r-2.25,.32),...hallPoint(r+2.25,.32),y+h.level,y+beam,0x4c606e,3,5,3);
-    for (const mullion of [-1.46, 0, 1.46]) block(r+mullion,.38,h.level,.105,beam-h.level,.14,trim);
-    for (const level of [h.level+2.42,h.level+5]) block(r,.4,level,4.5,.21,.22,trim);
+    // Opaque recessed glass uses the existing view-dependent shader. The two
+    // door leaves sit forward of the sidelights and two rows of fixed lights.
+    const head = h.level+2.12, transom = h.level+5.12;
+    const leaf = 1.105;
+    for (const side of [-1,1]) {
+      const edge = r + side*leaf;
+      panel(r+side*leaf*1.5,.19,h.level,leaf,2.12,0x394349,3);
+      batch.face(...hallPoint(edge,side > 0 ? .38 : .19),...hallPoint(edge,side > 0 ? .19 : .38),
+        y+h.level,y+head,dark);
+    }
+    panel(r,.32,h.level,2.21,2.12,0xa6adae,3,2);
+    panel(r,.19,head,4.42,transom-head,0xa3a9a9,3,6);
+    panel(r,.19,transom,4.42,beam-transom,0x42494d,3,6);
+    for (const mullion of [-leaf,0,leaf]) panel(r+mullion,.38,h.level,.085,2.12,trim);
+    for (const level of [head,transom]) panel(r,.4,level-.15,4.42,.3,trim);
+    panel(r,.39,h.level,2.21,.13,trim);
+    for (const pull of [r-.18,r+.18]) {
+      block(pull,.49,h.level+.77,.055,.68,.055,0xd9deda);
+      for (const mount of [.84,1.33]) block(pull,.4,h.level+mount,.055,.05,.18,trim);
+    }
   }
   for (const side of [-1,1]) {
-    block(side*13.9,5.1,h.level,1.6,1.1,1.48,stone,trim);
-    block(side*13.9,5.1,h.level+1.1,1.75,.14,1.58,trim);
+    block(side*h.pedestal,h.bottom-.8,shelf,1.6,.14,1.6,trim);
   }
-  batch.face(...hallPoint(-3.95,5.99),...hallPoint(3.95,5.99),y+beam+.12,y+beam+1.12,0xffffff,25);
+  hallBronzes(batch,y+shelf+.14);
+  panel(0,5.99,beam+.08,7.9,.86,0xffffff,25);
   for (let i = -1; i <= 1; i++) {
     const r = i * 3.4;
     block(r,4.1,beam+1.44,.1,4.4,.1,0x89979e);
     block(r+1,4.1,beam+4.3,2,1.33,.08,i ? 0x476896 : 0xfff8f0);
     if (!i) batch.face(...hallPoint(0,4.16),...hallPoint(2,4.16),y+beam+4.3,y+beam+5.63,0xffffff,47);
   }
+}
+
+// The School of Architecture lists rooms on 10F. The break above 7F and the
+// sign location are visual estimates from the engineering drone photograph.
+// Vertices refer to the normalized outline of mapped building 5384.
+function campusEngineering(batch, b, hi, profile) {
+  const p = b.poly, upper = p.slice(6, 32);
+  const ledge = b.y + 28, roof = b.y + b.h, trim = 0xc1ada0;
+  const walls = (poly, bottom, top, rows, lower) => {
+    for (let i = 0; i < poly.length; i += 2) {
+      const j = (i + 2) % poly.length;
+      const x = poly[i], z = poly[i+1], u = poly[j], v = poly[j+1];
+      const length = Math.hypot(u-x, v-z);
+      if (lower) batch.face(x, z, u, v, b.low, bottom, 0x8f7366);
+      batch.face(x, z, u, v, bottom, hi ? top - .38 : top, b.color, length > 6 ? 1 + i/128 : 0,
+        Math.max(1, Math.round(length/3.65)), rows);
+      if (hi) batch.face(x, z, u, v, top - .38, top, trim);
+    }
+  };
+  walls(p, b.y, ledge, 7, true);
+  walls(upper, ledge, roof, 3, false);
+  const terrace = [...p.slice(30), ...p.slice(0,8)];
+  for (const [poly, y] of [[terrace, ledge], [upper, roof]]) {
+    const contour = [];
+    for (let i = 0; i < poly.length; i += 2) contour.push(new T.Vector2(poly[i], poly[i+1]));
+    batch.top(poly, T.ShapeUtils.triangulateShape(contour, []), y, b.roof, hi ? 6 : 0);
+  }
+  const dx = p[6]-p[30], dz = p[7]-p[31], len = Math.hypot(dx,dz);
+  const ax = dx/len, az = dz/len, angle = -Math.atan2(dz,dx);
+  const point = (r,f) => [p[30] + ax*r + az*f, p[31] + az*r - ax*f];
+  const [x,z] = point(19,-6);
+  batch.box(x, roof, z, 13, 2.23, 6, angle, b.color, b.roof);
+  const [sx,sz] = point(18,-.7);
+  batch.box(sx, roof, sz, 20, 2.5, .26, angle, 0xd3d3cf);
+  if (!hi) return;
+  batch.face(...point(8,-.52), ...point(28,-.52), roof, roof + 2.5, 0xffffff, 25);
+  campusEntrance(batch, b, profile);
 }
 
 function campusProfile(b) {
@@ -348,7 +534,7 @@ function campusProfile(b) {
 
 // styleBuilding normalizes winding. Prefer an accessible frontage looking
 // towards the quad rather than the longest edge of a rear service wing.
-function campusEntrance(batch, b, profile) {
+function campusEntrance(batch, b, profile, hi = true) {
   const p = b.poly;
   let best = 0, front;
   for (let i = 0; i < p.length; i += 2) {
@@ -360,7 +546,8 @@ function campusEntrance(batch, b, profile) {
     const toward = (az * (-4090 - x) - ax * (2110 - z)) / Math.max(1, Math.hypot(-4090 - x, 2110 - z));
     const courtyard = (b.name === '제1한마생활관' && Math.hypot(x + 4329.8, z - 1758) < 1) ||
       (b.name === '제2한마생활관' && length > 40 && z > 1764);
-    const score = courtyard ? 100 : Math.min(length, 32) * (1.3 + toward) / (1 + Math.abs(surface(x, z) - b.y) * .4);
+    const arts = b.name === '한마미래관' && length > 60;
+    const score = courtyard || arts ? 100 : Math.min(length, 32) * (1.3 + toward) / (1 + Math.abs(surface(x, z) - b.y) * .4);
     if (score <= best || pointIn(x + az * 3, z - ax * 3, p)) continue;
     best = score;
     front = { x, z, ax, az, length };
@@ -383,13 +570,33 @@ function campusEntrance(batch, b, profile) {
   if (b.name === '한마미래관') {
     // Green curtain wall and the overhanging white roof visible from engineering.
     const w = length * .91;
+    block(0, -9, b.h, 25, 3.4, 12, 0x98aaae);
+    block(0, -9, b.h + 3.4, 39, .85, 21, stone);
+    // Circular roof behind the main canopy. Radius and rise are estimated.
+    const cx = x + ax*11 - az*26, cz = z + az*11 + ax*26;
+    const rim = b.y + b.h + .82, segments = hi ? 24 : 12;
+    let px = cx + 8, pz = cz;
+    for (let n = 1; n <= segments; n++) {
+      const theta = n * 2*Math.PI / segments;
+      const qx = cx + 8*Math.cos(theta), qz = cz + 8*Math.sin(theta);
+      batch.face(px,pz,qx,qz,b.y+b.h,rim,stone);
+      batch.tri(cx,rim+.44,cz,qx,rim,qz,px,rim,pz,0xa2b9b9);
+      px = qx;
+      pz = qz;
+    }
+    if (!hi) return;
     block(0, .1, 4.4, w, b.h - 5.2, .8, 0x668f92);
     face(.54, w, 4.6, b.h - 5.6, 0x77aca5, 3, Math.round(w / 2.5), 5);
     for (let i = 0; i <= 5; i++)
       block(0, .54, 4.5 + i * (b.h - 5.4) / 5, w, .22, .33, 0xbbd5ca);
     for (const side of [-1, 1]) block(side * w * .49, .56, 4.3, 1.3, b.h - 4.4, 1.2, stone);
-    block(0, -9, b.h, 20, 3.4, 12, 0x98aaae);
-    block(0, -9, b.h + 3.4, 31, .85, 20, stone);
+    for (const side of [-1, 1]) {
+      const r = side * w * .29;
+      block(r, 1.13, 4.2, 8.2, b.h - 4.2, 1.76, 0x417f79, stone);
+      batch.face(x + ax*(r-4) + az*2.05, z + az*(r-4) - ax*2.05,
+        x + ax*(r+4) + az*2.05, z + az*(r+4) - ax*2.05,
+        b.y + 4.5, b.y + b.h - .25, 0x4e9088, 3, 5, 5);
+    }
   }
   if (kind === 'dorm') {
     const second = b.name === '제2한마생활관';
@@ -423,7 +630,7 @@ function campusEntrance(batch, b, profile) {
     block(side * width * .46, .5, base, .7, high - base, 1.1, civic ? stone : b.color);
   }
   block(0, .55, high, width + .5, .48, 1.35, stone);
-  if (kind === 'lab') {
+  if (kind === 'lab' && b.name !== '제1공학관') {
     for (let i = 2; i <= b.floors; i++)
       block(0, .16, i * b.h / b.floors - .36, length * .97, .32, .5, stone);
   }

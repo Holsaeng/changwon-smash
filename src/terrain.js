@@ -583,10 +583,12 @@ function standTree(caps, trunks, i, tr) {
     return;
   }
   _treeMat.makeRotationY(tr.x + tr.z).scale(_treeScale.set(tr.r, tr.h, tr.r));
-  _treeMat.setPosition(tr.x, tr.y + tr.h + (trunks ? tr.r * 0.65 : 0), tr.z);
+  _treeMat.setPosition(tr.x, tr.y + tr.h + (tr.lift ?? (trunks ? tr.r * 0.65 : 0)), tr.z);
   caps.setMatrixAt(i, _treeMat);
   if (trunks) {
-    _treeMat.makeScale(tr.r * 0.37, tr.h + 2.5, tr.r * 0.37).setPosition(tr.x, tr.y + tr.h * 0.4, tr.z);
+    const length = tr.lift == null ? tr.h + 2.5 : tr.lift + tr.h + .4;
+    _treeMat.makeScale(tr.r * 0.37, length, tr.r * 0.37)
+      .setPosition(tr.x, tr.y + (tr.lift == null ? tr.h * .4 : length / 2 - .4), tr.z);
     trunks.setMatrixAt(i, _treeMat);
   }
 }
@@ -833,8 +835,10 @@ function forest(t, hi) {
       }
   const naturalCount = trees.length;
   if (typeof campusPlantings === 'function') {
-    campusPlantings(t, (x,z,r,color,ratio) => {
-      if (inside(x,z) && allowed(x,z)) trees.push([x,surface(x,z),z,r,color,ratio]);
+    campusPlantings(t, (x,z,r,color,ratio,lift) => {
+      if (!inside(x,z) || !allowed(x,z)) return;
+      if (t.x === -4096 && (!clear(x,z) || onRoad(x,z,r))) return;
+      trees.push([x,surface(x,z),z,r,color,ratio,lift]);
     });
   }
   t.caps = t.trunks = t.treeData = null;
@@ -843,14 +847,15 @@ function forest(t, hi) {
     trunks = hi ? new T.InstancedMesh(trunkGeo, leafMat, trees.length) : null;
   const treeData = new Array(trees.length);
   const bits = treeDamage.get(t.id)?.bits;
-  trees.forEach(([x, y, z, r, col, f], i) => {
+  trees.forEach(([x, y, z, r, col, f, lift], i) => {
     const planted = i >= naturalCount;
     const h = r * (planted ? f : .84 + f * .95);
     treeData[i] = { x, y, z, r, h, col, dead: treeIsDown(bits, t, x, z), falling: false };
     if (planted) treeData[i].planted = true;
+    if (lift != null) treeData[i].lift = lift;
     standTree(caps, trunks, i, treeData[i]);
     caps.setColorAt(i, _treeCol.set(col));
-    if (hi) trunks.setColorAt(i, _treeCol.set(0x937253));
+    if (hi) trunks.setColorAt(i, _treeCol.set(lift != null ? 0x564638 : 0x937253));
   });
   caps.castShadow = hi;
   caps.receiveShadow = hi;
@@ -936,15 +941,16 @@ function advanceTrees(dt) {
         cosT = Math.cos(theta);
       _treeAxis.set(item.nz, 0, -item.nx);
       _treeQuat.setFromAxisAngle(_treeAxis, theta);
-      const capOff = tr.h + (hi ? tr.r * 0.65 : 0);
+      const capOff = tr.h + (tr.lift ?? (hi ? tr.r * 0.65 : 0));
       _treePos.set(tr.x + item.nx * sinT * capOff, tr.y + cosT * capOff, tr.z + item.nz * sinT * capOff);
       _treeScale.set(tr.r, tr.h, tr.r);
       _treeMat.compose(_treePos, _treeQuat, _treeScale).multiply(_treeYaw.makeRotationY(tr.x + tr.z));
       caps.setMatrixAt(idx, _treeMat);
       if (trunks) {
-        const trkOff = tr.h * 0.4;
+        const length = tr.lift == null ? tr.h + 2.5 : tr.lift + tr.h + .4;
+        const trkOff = tr.lift == null ? tr.h * .4 : length / 2 - .4;
         _treePos.set(tr.x + item.nx * sinT * trkOff, tr.y + cosT * trkOff, tr.z + item.nz * sinT * trkOff);
-        _treeScale.set(tr.r * 0.37, tr.h + 2.5, tr.r * 0.37);
+        _treeScale.set(tr.r * 0.37, length, tr.r * 0.37);
         _treeMat.compose(_treePos, _treeQuat, _treeScale);
         trunks.setMatrixAt(idx, _treeMat);
       }

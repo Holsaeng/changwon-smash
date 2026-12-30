@@ -62,15 +62,17 @@ function photo(label, width, height) {
 
 // Image measurements are in the displayed photograph, without letterboxing.
 // Hold these landmarks out of the fit. They constrain the view, not surveyed coordinates.
-test('the two oblique photo views keep the median checkpoint error below 5% of image width', t => {
+test('the two oblique photo views keep the median checkpoint error below 3% of image width', t => {
   const views = [
     ['본관 북동쪽 전경',1105,[
-      [-4142.9,main.y,2089,828,515], [-4171.1,61.55,2174.7,486,407],
+      [-4142.9,main.y,2089,828,515], [-4171.1,53.55,2174.7,486,407],
       [-4142.25,roof,2128.65,616,415], [-4295,76.35,2138.6,758,323],
+      [-4080.8,33.55,2198.7,223,480], [-4325.3,92.6,2216.6,672,323],
     ]],
     ['공과대에서 본 캠퍼스',1280,[
       [-4142.25,roof,2128.65,706,334], [-4142.9,main.y,2089,820,398],
-      [-4138,main.y+hall.level,2129,716,399],
+      [-4138,main.y+hall.level,2129,716,399], [-4080.8,33.55,2198.7,675,589],
+      [-4192,77,1884.2,1013,231], [-4253.6,77,1901.2,879,230],
     ]],
   ];
   for (const [label,w,points] of views) {
@@ -78,7 +80,8 @@ test('the two oblique photo views keep the median checkpoint error below 5% of i
     const n = values.length;
     const median = (values[(n-1)>>1]+values[n>>1])/2;
     t.diagnostic(label+' '+(100*median).toFixed(2)+'%');
-    assert.ok(median < .05);
+    t.diagnostic('max '+(100*values.at(-1)).toFixed(2)+'%');
+    assert.ok(n >= 6 && median < .03 && values.at(-1) < .07);
   }
 });
 
@@ -96,6 +99,16 @@ test('the close-up keeps the lower stair and canopy ends in frame and restores t
   ];
   t.diagnostic(residuals.map(r => (r*100).toFixed(2)+'%').join(', '));
   assert.ok(Math.max(...residuals)<.03);
+  // Four visible bases and the two ends of the step where the flight narrows.
+  const split = foot + (main.y + hall.level - foot) * hall.lowerSteps / hall.steps;
+  const check = [
+    ...[592,470,341,222].map((u,i) =>
+      project(hall.columns[i+1],hall.row,main.y + hall.level,u,321)),
+    project(-hall.upperHalf,hall.split,split,641,375),
+    project(hall.upperHalf,hall.split,split,175,375),
+  ];
+  t.diagnostic('entrance checkpoints '+check.map(r => (r*100).toFixed(2)+'%').join(', '));
+  assert.ok(Math.max(...check) < .03);
   g.visitCampusView(0);
   assert.equal(runInContext('campusLens.fov',g),68);
   g.setCampusCamera('orbit');

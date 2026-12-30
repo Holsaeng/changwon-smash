@@ -52,7 +52,7 @@ function walkingScene() {
 test('column bases block walkers but each aisle stays open through destruction and repair', () => {
   const g = walkingScene(), yaw = Math.atan2(.9905,.1378);
   const clearance = vm.runInContext('hallEntry.plinth / 2 + walkerRadius',g);
-  for (const r of [-12.55,-7.53,-2.51,2.51,7.53,12.55]) {
+  for (const r of vm.runInContext('hallEntry.columns',g)) {
     const column = g.hallPoint(r,4.45);
     for (const dead of [false,true,false]) {
       vm.runInContext('hallSteps.b.dead = ' + dead, g);
@@ -105,6 +105,40 @@ test('the two flights contain 33 risers and join the same continuous walk surfac
     const end = g.walk(approach, Math.atan2(h.cos,h.sin), .5, 5);
     assert.ok(g.hallWalkHeight(...end,29) < 33);
     assert.ok(g.hallWalkHeight(...end,29) > 30);
+  }
+});
+
+test('level side walls enclose the bronze bases and preserve both outside aisles', () => {
+  const g = walkingScene(), h = vm.runInContext('hallEntry',g);
+  const caps = [];
+  g.hallStairMesh({
+    tri(...vertices) {
+      if (vertices[9] === 0xe3e1dc) caps.push([vertices[1], vertices[4], vertices[7]]);
+    },
+    face() {},
+  },29,6,true);
+  assert.equal(caps.length,8);
+  for (const [index, heights] of caps.entries()) {
+    const expected = index < 4 ? 29+6*h.lowerSteps/h.steps+h.lowerLip : 35+h.upperLip;
+    assert.ok(heights.every(y => Math.abs(y-expected) < 1e-6));
+  }
+  for (const side of [-1,1]) {
+    const pedestal = g.hallPoint(side*h.pedestal,h.bottom-.8);
+    assert.equal(g.campusBlocked(...pedestal),true);
+    // The outer column now occupies part of the former pedestal. Its inner edge stays clear.
+    assert.equal(g.campusBlocked(...g.hallPoint(side*13.6,5.1)),false);
+    let height = 29;
+    for (let i=0; i<=140; i++) {
+      const p = g.hallPoint(side*10.04,h.bottom-i*.1);
+      assert.equal(g.campusBlocked(...p),false);
+      const next = g.hallWalkHeight(...p,29);
+      assert.ok(next >= height && next-height < .06);
+      height = next;
+    }
+    assert.equal(height,35);
+    vm.runInContext('hallSteps.b.dead = true',g);
+    assert.equal(g.campusBlocked(...pedestal),false);
+    vm.runInContext('hallSteps.b.dead = false',g);
   }
 });
 

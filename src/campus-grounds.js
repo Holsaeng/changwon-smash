@@ -50,7 +50,7 @@ function pondSurface(x, z, y) {
   return lerp(pondLevel, y, blend * blend * (3 - 2 * blend));
 }
 
-// Limit the ripple shader to one detailed tile. The cyan pond paint is
+// Limit the ripple shader to one detailed tile. The deep green pond paint is
 // its mask, leaving texture alpha for night lighting and the sea untouched.
 function shadePond(shader) {
   shadeRoads(shader);
@@ -60,19 +60,20 @@ function shadePond(shader) {
     `#include <emissivemap_fragment>
     vec3 pondEye = vViewPosition * mat3(viewMatrix);
     vec2 pondXY = cameraPosition.xz - pondEye.xz + vec2(4020.,-2145.);
-    if (all(lessThan(abs(pondXY),vec2(38.,47.))) && diffuseColor.g-diffuseColor.r>.12 && diffuseColor.b>diffuseColor.g*.57) {
+    if (all(lessThan(abs(pondXY),vec2(38.,47.))) && diffuseColor.g-diffuseColor.r>.08 && diffuseColor.b>diffuseColor.g*.57) {
       float phase = pondXY.y * 2.6 + sin(pondXY.x * .74 + pondTime * .6);
       float wave = sin(phase + pondTime) * sin(phase * .63 + pondXY.x * .91 - pondTime * .75 + sin(pondXY.y*.86+pondXY.x));
       float shine = 1.-abs(normalize(pondEye).y);
       float nearWater = 1.-smoothstep(110.,450.,length(pondEye));
       // Narrow band of aerated water downstream of the spillway.
-      float outflow = abs(dot(pondXY + vec2(5.8,-19.45),vec2(.068,1.))+2.6);
-      float foam = (1.-smoothstep(.2,1.45,outflow + wave*.2)) *
-        (1.-smoothstep(5.,7.,abs(pondXY.x+5.8)));
-      diffuseColor.rgb *= .94 + wave * .095 * nearWater;
+      vec2 falls = pondXY + vec2(20.9,-39.8);
+      float outflow = abs(dot(falls,vec2(.426,.905)) + .48);
+      float foam = (1.-smoothstep(.1,1.15,outflow + wave*.22)) *
+        (1.-smoothstep(2.3,3.8,abs(dot(falls,vec2(.905,-.426)))));
+      diffuseColor.rgb *= .87 + wave * .052 * nearWater;
       diffuseColor.rgb += vec3(.29,.35,.31) * foam * (.82+wave*.25);
-      totalEmissiveRadiance += vec3(.38,.65,.76) * (1.-windowNight*.89) *
-        (shine*shine*.22 + nearWater*.18*smoothstep(.79,.99,wave));
+      totalEmissiveRadiance += vec3(.39,.55,.68) * (1.-windowNight*.89) *
+        (shine*shine*(.26+wave*.035) + nearWater*.12*smoothstep(.86,.99,wave));
     }`);
 }
 
@@ -128,8 +129,10 @@ function campusPlantings(t, add) {
     for (const side of [-1, 1]) {
       for (const [r, f, size] of [[18,8,4.5],[23,5,4.1],[29,7,4.6],[34,4,3.7]]) {
         const [x, z] = hallPoint(side*r, f);
-        add(x,z,size,0x366849,.72);
-        add(x+2,z+side*1.1,size*.72,0x49825b,.69);
+        // Two overlapping, horizontally spreading tiers, with the inner
+        // branches below the portico beam. Bases and damage cells stay put.
+        add(x,z,size,0x294d32,.49,3.3 + (r % 3) * .55);
+        add(x+2,z+side*1.1,size*.86,0x416638,.39,1.85 + (r % 4) * .22);
       }
       for (let i = 0; i < 9; i++) {
         const [x, z] = hallPoint(side * (16 + i * 2.5), 12.5);
@@ -141,6 +144,22 @@ function campusPlantings(t, add) {
   if (t.x === -4608 && t.z === 1536) {
     for (const [x,z] of [[-4328,1787],[-4322,1788],[-4318,1784],[-4345,1785],[-4307,1767]])
       add(x,z,2.45,0x538157,1.05);
+  }
+  // The spring photographs show low red azaleas between the stones, with
+  // pale cherry branches overhanging the water. Individual beds are estimated.
+  if (t.x === -4096 && t.z === 2048 && campusPond) {
+    for (const [x,z] of [[-4039,2159],[-4027,2133],[-4008,2122],[-3995,2152],[-4018,2175],[-4031,2187]]) {
+      add(x,z,4.35,0xf6e4e0,.64,2.55);
+      add(x+1.2,z-.6,3.1,0xfff4ed,.58,2.18);
+    }
+    for (const [x,z] of [[-4038,2146],[-4020,2127],[-3999,2126],[-3987,2141],
+      [-4006,2155],[-4017,2170],[-4024,2182],[-4035,2188]]) {
+      for (let i = -1; i <= 1; i++) {
+        const px = x + i * 1.4, pz = z + i * .38;
+        if (!campusObstacle(px,pz)) add(px,pz,i ? 1.14 : 1.35,
+          i ? 0x57682f : x % 2 ? 0xd54954 : 0xb34e68,.56,.03);
+      }
+    }
   }
 }
 
@@ -200,11 +219,11 @@ function paintCampusGrounds(g, t, hi) {
     g.save();
     g.clip();
     const water = g.createLinearGradient(-4028.52, 2124.45, -4023.76, 2194.45);
-    water.addColorStop(0, '#257b72');
-    water.addColorStop(.43, '#4aada2');
-    water.addColorStop(.56, '#70c7b5');
-    water.addColorStop(.57, '#45998c');
-    water.addColorStop(1, '#339686');
+    water.addColorStop(0, '#457568');
+    water.addColorStop(.43, '#507f73');
+    water.addColorStop(.54, '#588874');
+    water.addColorStop(.60, '#407566');
+    water.addColorStop(1, '#4f806a');
     g.fillStyle = water;
     g.fill();
     for (const [width, color] of [[10, '#ace4b52e'], [5, '#2d716982'], [2, '#264d4099']]) {
@@ -214,11 +233,24 @@ function paintCampusGrounds(g, t, hi) {
     }
     if (hi) {
       const random = rng(2145);
-      g.fillStyle = '#d8f6e45c';
-      for (let i = 0; i < 96; i++) g.fillRect(-4056 + random() * 72, 2122 + random() * 69, 1 + random() * 4, 0.52);
+      g.fillStyle = '#d8f6e42a';
+      for (let i = 0; i < 96; i++) g.fillRect(-4056 + random() * 72, 2122 + random() * 69, 1 + random() * 4, 0.31);
       line(g, [pondDeck.start, deckZ(pondDeck.start), pondDeck.end, deckZ(pondDeck.end)], 6, '#16494566');
     }
     g.restore();
+    if (hi) {
+      const rngBank = rng(2165);
+      for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+        const dx = p[i] - p[j], dz = p[i+1] - p[j+1], len = Math.hypot(dx,dz);
+        for (let d = 0; d < len; d += 1.55) {
+          g.fillStyle = rngBank() < .5 ? '#958f7f' : '#b6af9e';
+          g.beginPath();
+          g.ellipse(p[j]+dx*d/len,p[j+1]+dz*d/len,.88+rngBank()*.53,.45+rngBank()*.44,
+            Math.atan2(dz,dx)+rngBank()*.56-.28,0,tau);
+          g.fill();
+        }
+      }
+    }
   }
 
   // Stone approaches lead from the library and dormitory to their respective courts.
@@ -283,7 +315,7 @@ function campusMeshHeight(t, pos, n, x, z) {
 
 let campusBox, campusStone;
 function campusStoneMaterial() {
-  const material = new T.MeshLambertMaterial();
+  const material = new T.MeshLambertMaterial({ flatShading: true });
   // Only the two blue panels use the plaque texture. Keep the entire
   // group in one instanced draw with the paving, statue and bridge.
   if (typeof document.createElement !== 'function') return material;
@@ -301,6 +333,19 @@ function campusStoneMaterial() {
   material.map = new T.CanvasTexture(plaque);
   material.map.colorSpace = T.SRGBColorSpace;
   material.onBeforeCompile = shader => {
+    // The red channel's sign marks natural stone in this instance batch.
+    // Taper and shear the top corners without introducing another draw.
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING_COLOR
+      if (instanceColor.r < 0.) {
+        vColor.r = -vColor.r;
+        if (position.y > 0.) {
+          transformed.xz = position.xz * vec2(.63,.54) + vec2(.09,-.06);
+          transformed.y -= .18 * (position.x + .5) * (position.z + .5);
+        }
+      }
+      #endif`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', '')
       .replace('#include <color_fragment>', `
@@ -315,14 +360,21 @@ function campusStoneMaterial() {
 // https://knnews.kyungnam.ac.kr/news/articleView.html?idxno=623
 // Keep the spillway inside the blocked shoreline. Rock sizes and fall height
 // are illustrative. The fountain is not continuously operated.
-function addPondBanks(box, y, p) {
+function addPondRocks(box, y, p) {
+  // Tall stones alternate with low slabs along the mapped shoreline.
+  // Keep the approaches free, including the deck's one-metre ramps.
   for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
-    const x = (p[i] + p[j]) / 2, z = (p[i + 1] + p[j + 1]) / 2;
     const dx = p[i] - p[j], dz = p[i + 1] - p[j + 1];
     const length = Math.hypot(dx, dz);
-    if (length < .1) continue;
-    box(x, y + .02, z, length + .25, .24, .52, i % 4 ? 0x958c77 : 0xaaa28e, Math.atan2(-dz, dx));
+    const x = p[j] + dx*.5, z = p[j+1] + dz*.5;
+    if (length < .1 || Math.abs(z - deckZ(x)) < 4 || (x < -4035 && x > -4045 && z > 2184)) continue;
+    const n = i % 5;
+    box(x, y + .09, z, n ? 2.5+n*.46 : 1.74, n ? .68+n*.18 : 2.14, 1.28+n*.15,
+      n % 2 ? 0xa9a08f : 0x898579, Math.atan2(-dz,dx)+.07*(n-2), .08*(n-2), true);
   }
+}
+
+function addPondBanks(box, y) {
   // Two shelves face the smaller basin from its southern bank.
   const rock = (x, h, z, w, depth, color) => box(x, y + h / 2, z, w, h, depth, color, .44);
   rock(-4039.7, 2.5, 2187.4, 8.7, 1.9, 0x756e62);
@@ -333,11 +385,21 @@ function addPondBanks(box, y, p) {
   rock(-4040.9, .09, 2184.8, 6.9, .7, 0xc3eee7);
   rock(-4043.3, 2.85, 2188.3, 1.8, 1.5, 0x807568);
   rock(-4036.8, 2.05, 2185.2, 2.1, 2, 0x6c6b62);
+  // Break the two water curtains into bright ribbons and foamy toes.
+  for (const [x,z,h] of [[-4041.6,2187.02,2.52],[-4039.6,2184.47,1.14]]) {
+    rock(x,h,z,.46,.37,0xe2f3e9);
+  }
 }
 
 function addPondDeck(box, y) {
   const dx = (pondDeck.end - pondDeck.start) / pondDeck.count;
   const run = dx / Math.cos(deckYaw);
+  for (const side of [-1,1]) {
+    const x = (side < 0 ? pondDeck.start : pondDeck.end) + side*.5;
+    const slope = Math.atan(deckRise(0)*Math.cos(deckYaw));
+    box(x,y+deckRise(0)/2-.09,deckZ(x),1/Math.cos(deckYaw)/Math.cos(slope),.18,3.76,
+      0x86634a,deckYaw,-side*slope);
+  }
   for (let i = 0; i <= pondDeck.count; i++) {
     const x = pondDeck.start + i * dx, z = deckZ(x), top = y + deckRise(i);
     for (const side of [-1, 1]) box(x, top + .47, z + side * 1.8, .2, 1.24, .2, 0x50483d, deckYaw);
@@ -347,7 +409,7 @@ function addPondDeck(box, y) {
     const mx = x + dx / 2, mz = deckZ(mx);
     box(mx, mid - .18, mz, length + .025, .36, 3.8, i % 2 ? 0xaa7653 : 0xa37050, deckYaw, tilt);
     for (const side of [-1, 1]) {
-      box(mx, mid + 1.02, mz + side * 1.8, length, .15, .18, 0x764c34, deckYaw, tilt);
+      box(mx, mid + 1.02, mz + side * 1.8, length, .15, .22, 0x764c34, deckYaw, tilt);
     }
   }
 }
@@ -357,8 +419,8 @@ function addCampusGrounds(t, pos, n) {
   const owns = (x, z) => x >= t.x && x < t.x + tileSize && z >= t.z && z < t.z + tileSize;
   const height = (x, z) => campusMeshHeight(t, pos, n, x, z);
   const pieces = [];
-  function box(x, y, z, w, h, d, color, yaw = 0, tilt = 0) {
-    pieces.push([x, y, z, w, h, d, color, yaw, tilt]);
+  function box(x, y, z, w, h, d, color, yaw = 0, tilt = 0, rock = false) {
+    pieces.push([x, y, z, w, h, d, color, yaw, tilt, rock]);
   }
 
   // Paired granite gate markers, clear of the approach lane.
@@ -404,7 +466,10 @@ function addCampusGrounds(t, pos, n) {
   if (owns(-4020, 2145)) {
     const y = height(-4020, 2145);
     addPondDeck(box, y);
-    if (campusPond) addPondBanks(box, y, campusPond);
+    if (campusPond) {
+      addPondRocks(box, y, campusPond);
+      addPondBanks(box, y);
+    }
   }
   for (let i = 0; i < 12; i++) {
     const x = -4239.8 - i * 0.58, z = 2109 + i * 4.4;
@@ -420,10 +485,12 @@ function addCampusGrounds(t, pos, n) {
   campusStone ??= campusStoneMaterial();
   const mesh = new T.InstancedMesh(campusBox, campusStone, pieces.length);
   const matrix = new T.Matrix4(), scale = new V(), color = new T.Color(), rotation = new T.Euler();
-  pieces.forEach(([x, y, z, w, h, d, tint, yaw, tilt], index) => {
+  pieces.forEach(([x, y, z, w, h, d, tint, yaw, tilt, rock], index) => {
     matrix.makeRotationFromEuler(rotation.set(0, yaw, tilt)).scale(scale.set(w, h, d)).setPosition(x, y, z);
     mesh.setMatrixAt(index, matrix);
-    mesh.setColorAt(index, color.setHex(tint));
+    color.setHex(tint);
+    if (rock) color.r *= -1;
+    mesh.setColorAt(index, color);
   });
   t.group.add(mesh);
 }

@@ -71,12 +71,44 @@ test('Woryeong arch follows the mapped crossing and walkers match each sloped pa
 
 test('the two-stage spillway stays inside the blocked upper basin', () => {
   g.indexCampusPond(areas);
-  const pond = runInContext('campusPond', g);
   const pieces = [];
-  g.addPondBanks((...box) => pieces.push(box), 10, pond);
-  for (const [x, , z] of pieces.slice(pond.length / 2)) {
+  g.addPondBanks((...box) => pieces.push(box), 10);
+  assert.ok(pieces.length >= 8);
+  for (const [x, , z] of pieces) {
     assert.equal(g.campusObstacle(x, z), true);
     assert.ok(z > g.deckZ(x));
+  }
+});
+
+test('shore stones follow the water mask and ramps match the walking surface', () => {
+  g.indexCampusPond(areas);
+  const stones = [], ramps = [];
+  g.addPondRocks((...box) => stones.push(box), 10, runInContext('campusPond', g));
+  assert.ok(stones.length >= 10);
+  for (const [x, , z] of stones) {
+    assert.ok(g.pondBankDistanceSq(x,z) < 1e-8);
+    assert.ok(Math.abs(z-g.deckZ(x)) >= 4);
+  }
+  g.addPondDeck((...box) => { if (box[5] === 3.76) ramps.push(box); }, 10);
+  assert.equal(ramps.length, 2);
+  for (const [cx, cy, , , thickness, , , yaw, tilt] of ramps) {
+    for (const offset of [-.5, 0, .5]) {
+      const x = cx + offset;
+      const top = cy + offset / Math.cos(yaw) * Math.tan(tilt) + thickness / (2*Math.cos(tilt));
+      assert.ok(Math.abs(g.campusDeckHeight(x,g.deckZ(x),10)-top) < .002);
+    }
+  }
+});
+
+test('pond plantings keep the crossing clear and separate the shrub and blossom layers', () => {
+  g.indexCampusPond(areas);
+  const plants = [];
+  g.campusPlantings({x:-4096,z:2048}, (...args) => plants.push(args));
+  assert.ok(plants.some(([, , r, , ratio, lift]) => 2*r*ratio+lift < 1.6));
+  assert.ok(plants.some(([, , r, , ratio, lift]) => 2*r*ratio+lift > 7));
+  for (const [x,z,r] of plants) {
+    assert.equal(g.campusObstacle(x,z), false);
+    assert.ok(Math.abs(z-g.deckZ(x)) > r+1.4);
   }
 });
 

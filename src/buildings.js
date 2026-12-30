@@ -526,6 +526,9 @@ class Batch {
     if (profile && profile.kind === 'hall') return buildCampusHall(this, b, hi);
     if (profile && profile.kind === 'library') return campusLibrary(this, b, hi, profile);
     if (profile && profile.kind === 'dorm') return campusDorm(this, b, hi, profile);
+    if (profile && b.name === '제1공학관' && b.poly.length === 36)
+      return campusEngineering(this, b, hi, profile);
+    const humanities = profile && b.name === '고운관(인문관)';
     let p = b.poly,
       y = b.y + b.h,
       rand = rng(b.id * 39603 + 1678);
@@ -541,6 +544,7 @@ class Batch {
         v = p[j + 1],
         w = Math.hypot(u - x, v - z);
       let count = Math.max(1, Math.round(w / (b.apt ? 4.4 : b.uni ? 3.5 : 3.8)));
+      if (humanities) count = w < 30 ? 4 : 21;
       let t = b.low,
         base = b.y + 0.55;
       let faceMode =
@@ -549,6 +553,14 @@ class Batch {
       if (hi && b.w > 5) {
         this.face(x, z, u, v, t, base, b.uni ? 0x9f8c81 : 0x98a2a7);
         this.face(x, z, u, v, base, y - 0.48, b.color, faceMode, count, b.floors);
+        if (humanities) {
+          const nx = (v - z) / w, nz = (x - u) / w;
+          for (let n = 0; n <= count; n++) {
+            const f = n/count;
+            this.box(x + (u-x)*f + .16*nx, base, z + (v-z)*f + .16*nz, .58,
+              y - base - .5, .54, -Math.atan2(v-z, u-x), 0xdedfdc);
+          }
+        }
         if (profile && w > 10) {
           const ox = (v - z) / w, oz = (x - u) / w;
           this.box((x + u) / 2 + ox * .173, y - .53, (z + v) / 2 + oz * .173,
@@ -589,6 +601,7 @@ class Batch {
       return;
     }
     this.top(p, b.tri, y, b.roof, hi ? 6 : 0);
+    if (profile && b.name === '한마미래관') return campusEntrance(this, b, profile, hi);
     if (!hi || short < 5) return;
     if (profile) campusEntrance(this, b, profile);
     const c = Math.cos(b.angle),
