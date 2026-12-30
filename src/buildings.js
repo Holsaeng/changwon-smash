@@ -648,22 +648,21 @@ class Batch {
       }
     }
     if (b.campus && b.name === '본관') {
-      const a = -1.709,
-        at = (r, f) => [-4142.25 + f * 0.9905 - r * 0.1378, 2128.65 + f * 0.1378 + r * 0.9905];
+      const a = -1.709, at = hallPoint, h = hallEntry;
       const block = (r, f, level, w, h, d, shade, top = shade) => {
         let [x, z] = at(r, f);
         this.box(x, b.y + level, z, w, h, d, a, shade, top);
       };
       block(0, -12, 21, 25, 2.4, 8, 0xd6d0bd, 0xb3b9b2);
-      const foot = surface(...at(0, 13)), rise = b.y + 3.65 - foot;
+      const foot = surface(...at(0, h.bottom)), rise = b.y + 3.65 - foot;
       hallSteps = { b, foot, rise };
       const steps = Math.max(10, Math.min(28, Math.ceil(rise / 0.28)));
       for (let i = 0; i < steps; i++) {
-        const depth = 7.3 / steps;
-        block(0, 13 - (i + 0.5) * depth, foot - b.y - 3, 27,
+        const depth = (h.bottom - h.top) / steps;
+        block(0, h.bottom - (i + 0.5) * depth, foot - b.y - 3, h.stairHalf * 2,
           3 + rise * (i + 1) / steps, depth + 0.02, i % 2 ? 0xbdb4a5 : 0xd3cbbc, 0xeae4d9);
       }
-      block(0, 2.7, -4, 30.8, 7.65, 5.95, 0xe6dac4);
+      block(0, 2.7, -4, h.landingHalf * 2, 7.65, (h.top - 2.7) * 2, 0xe6dac4);
       // Recessed glazed lobby behind the portico.
       block(0, 0.52, 3.65, 15, 4.6, 0.55, 0x26445e);
       for (let i = -4; i <= 4; i++) {
@@ -673,12 +672,11 @@ class Batch {
       block(0, 1.33, 8.2, 15.6, 0.34, 2.2, 0xbab5a9);
       block(0, 2.7, 16, 31, 2, 6.5, 0xeee1cb);
       block(0, 2.7, 18, 31.7, 0.6, 6.8, 0xf5eee2);
-      for (let i = -2.5; i < 3; i++) {
-        const o = i * 5.02;
-        block(o, 4.45, 3.5, 2.3, 0.8, 2.3, 0xdbcebd);
-        const [cx, cz] = at(o, 4.45);
+      for (const o of h.columns) {
+        block(o, h.row, 3.5, h.plinth, 0.8, h.plinth, 0xdbcebd);
+        const [cx, cz] = at(o, h.row);
         campusColumn(this, cx, cz, b.y + 4.3, b.y + 15.45);
-        block(o, 4.45, 15.45, 2.1, 0.55, 2.1, 0xffefdd);
+        block(o, h.row, 15.45, 2.1, 0.55, 2.1, 0xffefdd);
       }
       for (const side of [-1, 1]) {
         block(side * 13.9, 5.1, 3.65, 1.6, 1.1, 1.48, 0xada493);

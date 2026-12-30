@@ -4,6 +4,14 @@
 const campusGates = [-1, 1].map(side => ({ x: -3960 - side * 3, z: 2122 + side * 7.5 }));
 const gateYaw = -0.38, gateCos = Math.cos(gateYaw), gateSin = Math.sin(gateYaw);
 const horseBase = { x: -4085, z: 2129, width: 6, depth: 5 };
+const walkerRadius = .32;
+const campusBenches = [[-4115, 2111], [-4104, 2151], [-4045, 2168], [-4011, 2167]];
+const benchYaw = -.16, benchCos = Math.cos(benchYaw), benchSin = Math.sin(benchYaw);
+const campusLamps = [
+  [-4118, 2110, -1], [-4100, 2152, 1], [-4077, 2118, -1], [-4069, 2143, 1],
+  [-4043, 2169, 1], [-4011, 2169, 1], [-3968, 2110, -1], [-3978, 2128, 1],
+];
+const campusPoleWidth = .23;
 // Extend the handrails to dry land at both ends. Heights are refreshed when
 // the detailed terrain tile is built, without retaining the mesh.
 const pondDeck = { start: -4039, count: 12, tops: new Float32Array(12).fill(NaN) };
@@ -55,6 +63,19 @@ function shadePond(shader) {
 }
 
 function campusObstacle(x, z) {
+  // Reject the whole plaza outside its bounds. Keep the walkway through
+  // the bridge clear, but check its approach furniture before the water.
+  if (x >= -4119 && x <= -3967 && z >= 2109 && z <= 2170) {
+    for (const [px, pz] of campusLamps) {
+      if (Math.abs(x - px) < campusPoleWidth / 2 + walkerRadius &&
+          Math.abs(z - pz) < campusPoleWidth / 2 + walkerRadius) return true;
+    }
+    for (const [bx, bz] of campusBenches) {
+      const dx = x - bx, dz = z - bz;
+      if (Math.abs(dx * benchCos - dz * benchSin) < 1.1 + walkerRadius &&
+          Math.abs(dx * benchSin + dz * benchCos) < .4 + walkerRadius) return true;
+    }
+  }
   if (x < -4056 || x > -3983 || z < 2122 || z > 2192) {
     if (Math.abs(x - horseBase.x) < horseBase.width / 2 + 0.35 &&
         Math.abs(z - horseBase.z) < horseBase.depth / 2 + 0.35) return true;
@@ -252,11 +273,11 @@ function addCampusGrounds(t, pos, n) {
   }
 
   // Stone-backed seating along the plaza and at both bridge approaches.
-  for (const [x, z] of [[-4115, 2111], [-4104, 2151], [-4045, 2168], [-4011, 2167]]) {
+  for (const [x, z] of campusBenches) {
     if (!owns(x, z)) continue;
     const y = height(x, z);
-    box(x, y + .18, z, 2.2, .52, .62, 0x936248, -.16);
-    box(x, y + .68, z + (z < 2130 ? -.32 : .32), 2.2, .5, .12, 0x714738, -.16);
+    box(x, y + .18, z, 2.2, .52, .62, 0x936248, benchYaw);
+    box(x, y + .68, z + (z < 2130 ? -.32 : .32), 2.2, .5, .12, 0x714738, benchYaw);
   }
   for (let i = 0; i < pondDeck.count; i++) {
     const x = pondDeck.start + 1 + i * 2, z = deckZ(x);

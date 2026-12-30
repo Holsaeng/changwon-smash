@@ -53,14 +53,50 @@ function campusColumn(batch, x, z, bottom, top) {
   }
 }
 
+// The portico is outside the building footprint. Use the same local axes
+// and dimensions for mesh placement, head height and pedestrian clearance.
+const hallEntry = {
+  x: -4142.25, z: 2128.65, cos: .9905, sin: .1378,
+  landingHalf: 15.4, stairHalf: 13.5, top: 5.675, bottom: 13,
+  columns: [-12.55, -7.53, -2.51, 2.51, 7.53, 12.55], row: 4.45, plinth: 2.3,
+};
+function hallPoint(r, f) {
+  const h = hallEntry;
+  return [h.x + f * h.cos - r * h.sin, h.z + f * h.sin + r * h.cos];
+}
+
 let hallSteps;
+function hallObstacle(x, z) {
+  if (!hallSteps || hallSteps.b.dead) return false;
+  const h = hallEntry, dx = x - h.x, dz = z - h.z;
+  if (Math.abs(dx) > 17 || Math.abs(dz) > 19) return false;
+  const f = dx * h.cos + dz * h.sin;
+  const r = dz * h.cos - dx * h.sin, side = Math.abs(r);
+  if (f < -.6 || f > h.bottom || side > h.landingHalf + walkerRadius) return false;
+  if (f <= h.top + walkerRadius) {
+    if (side >= h.landingHalf - walkerRadius || f <= .95) return true;
+    // The projecting shoulders of the landing are not another stairway.
+    if (side >= h.stairHalf - walkerRadius && f >= h.top - walkerRadius) return true;
+  }
+  if (f >= h.top && Math.abs(side - h.stairHalf) <= walkerRadius) return true;
+  if (Math.abs(side - 13.9) <= .8 + walkerRadius && Math.abs(f - 5.1) <= .74 + walkerRadius) return true;
+  const clearance = h.plinth / 2 + walkerRadius;
+  if (Math.abs(f - h.row) < clearance) {
+    for (const center of h.columns) if (Math.abs(r - center) < clearance) return true;
+  }
+  return false;
+}
+
 function hallWalkHeight(x, z, ground) {
   if (!hallSteps || hallSteps.b.dead) return ground;
-  const dx = x + 4142.25, dz = z - 2128.65;
-  const front = dx * 0.9905 + dz * 0.1378;
-  if (front > 13 || front < 0 || Math.abs(dz * 0.9905 - dx * 0.1378) > 13.5) return ground;
+  const h = hallEntry, dx = x - h.x, dz = z - h.z;
+  const front = dx * h.cos + dz * h.sin;
+  const side = Math.abs(dz * h.cos - dx * h.sin);
+  if (front > h.bottom || front < 0 || side > (front <= h.top ? h.landingHalf : h.stairHalf)) return ground;
   const { foot, rise } = hallSteps;
-  return Math.max(ground, foot + rise * Math.min(1, (13 - front) / 7.3));
+  // Blend onto the sloping plaza at the bottom, including the outer lanes.
+  const t = Math.min(1, (h.bottom - front) / (h.bottom - h.top));
+  return Math.max(ground, foot + rise * t + Math.min(0, ground - foot) * Math.max(0, 1 - 3 * t));
 }
 
 function campusProfile(b) {

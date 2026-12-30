@@ -70,7 +70,7 @@ function campusDrag(dx, dy) {
 }
 
 function campusBlocked(x, z) {
-  if (campusObstacle(x, z)) return true;
+  if (campusObstacle(x, z) || hallObstacle(x, z)) return true;
   let blocked = false;
   nearby(x, z, 120, (b) => {
     if (!blocked && !b.dead && pointIn(x, z, b.poly)) blocked = true;
@@ -95,7 +95,7 @@ function campusMove(dt) {
   const z = clamp(nav.z - (side * s + forward * c) * speed, 1664, 2664);
   if (walk) {
     // Keep long frames from skipping the narrow railings. Slide along a free axis.
-    const steps = Math.max(1, Math.ceil(dt * 6 / 0.6));
+    const steps = Math.max(1, Math.ceil(dt * 6 / walkerRadius));
     const dx = (x - nav.x) / steps, dz = (z - nav.z) / steps;
     for (let i = 0; i < steps; i++) {
       const nx = nav.x + dx, nz = nav.z + dz;

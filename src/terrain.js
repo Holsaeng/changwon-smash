@@ -330,8 +330,7 @@ function streetLights(t) {
   const lamps = [];
   // Reuse the pole instances and the baked ground light mask for the plaza.
   if (typeof campusBoundary === 'function' && campusBoundary(t)) {
-    for (const [px, pz, nz] of [[-4118, 2110, -1], [-4100, 2152, 1], [-4077, 2118, -1],
-      [-4069, 2143, 1], [-4043, 2169, 1], [-4011, 2169, 1], [-3968, 2110, -1], [-3978, 2128, 1]]) {
+    for (const [px, pz, nz] of campusLamps) {
       if (px < t.x - 12 || px > t.x + tileSize + 12 || pz < t.z - 12 || pz > t.z + tileSize + 12) continue;
       lamps.push({ x: px, z: pz - 2.6 * nz, px, pz, nx: 0, nz, y: surface(px, pz) });
     }
@@ -393,7 +392,7 @@ function streetLights(t) {
   for (const { x, z, px, pz, nx, nz, y } of lamps) {
     if (px < t.x || px >= t.x + tileSize || pz < t.z || pz >= t.z + tileSize) continue;
     const angle = Math.atan2(-nz, nx);
-    box(px, y + 3, pz, 0.23, 8, 0.23, 0, 0x405064);
+    box(px, y + 3, pz, campusPoleWidth, 8, campusPoleWidth, 0, 0x405064);
     box(px - nx * 1.2, y + 7, pz - nz * 1.2, 2.65, 0.23, 0.23, angle, 0x52677a);
     box(x, y + 6.92, z, 1.45, 0.52, 0.78, angle, 0xffedbe);
   }

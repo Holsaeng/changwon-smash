@@ -12,6 +12,7 @@ test('campus inspection, movement, touch, and orbit restoration', () => {
     clamp: (v, a, b) => Math.max(a, Math.min(b, v)), nearby() {},
   });
   vm.runInContext(readFileSync('src/campus-grounds.js', 'utf8'), ctx);
+  vm.runInContext(readFileSync('src/campus-architecture.js', 'utf8'), ctx);
   vm.runInContext(readFileSync('src/campus-camera.js', 'utf8'), ctx);
   const before = { ...ctx.nav };
   ctx.setCampusCamera('walk');
@@ -29,4 +30,66 @@ test('campus inspection, movement, touch, and orbit restoration', () => {
   ctx.timeAttack.active = true;
   ctx.setCampusCamera('walk');
   assert.equal(ctx.campusCameraMode(), 'orbit');
+});
+
+function walkingScene() {
+  const ctx = vm.createContext({
+    nav: {}, keys: new Set(['KeyW']), pointers: new Map(),
+    clamp: (v, a, b) => Math.max(a, Math.min(b, v)), nearby() {},
+  });
+  for (const file of ['campus-grounds', 'campus-architecture', 'campus-camera']) {
+    vm.runInContext(readFileSync('src/' + file + '.js', 'utf8'), ctx);
+  }
+  vm.runInContext("campusLens = {mode:'walk'}; hallSteps = {b:{dead:false}, foot:29, rise:6}", ctx);
+  ctx.walk = ([x,z], yaw, dt, n) => {
+    Object.assign(ctx.nav, {x,z,yaw});
+    for (let i = 0; i < n; i++) ctx.campusMove(dt);
+    return [ctx.nav.x, ctx.nav.z];
+  };
+  return ctx;
+}
+
+test('column bases block walkers but each aisle stays open through destruction and repair', () => {
+  const g = walkingScene(), yaw = Math.atan2(.9905,.1378);
+  for (const r of [-12.55,-7.53,-2.51,2.51,7.53,12.55]) {
+    const column = g.hallPoint(r,4.45);
+    for (const dead of [false,true,false]) {
+      vm.runInContext('hallSteps.b.dead = ' + dead, g);
+      assert.equal(g.campusBlocked(...column), !dead);
+    }
+    const [x,z] = g.walk(g.hallPoint(r,10), yaw, .5, 2);
+    assert.ok(Math.hypot(x-column[0],z-column[1]) >= 1.45);
+  }
+  for (const r of [-10.04,-5.02,0,5.02,10.04]) {
+    const [x,z] = g.walk(g.hallPoint(r,14),yaw,1/60,120);
+    const [u,v] = g.hallPoint(r,2);
+    assert.ok(Math.hypot(x-u,z-v)<.01);
+  }
+});
+
+test('landing extends beyond stairs and cannot be entered or left through its drop', () => {
+  const g = walkingScene(), yaw = Math.atan2(.9905,.1378);
+  for (const side of [-1,1]) {
+    const top = g.hallPoint(side*14,2);
+    assert.equal(g.hallWalkHeight(...top,28),35);
+    const end = g.walk(top,yaw+side*Math.PI/2,.08,20);
+    assert.equal(g.hallWalkHeight(...end,28),35);
+    const outside = g.walk(g.hallPoint(side*18,2),yaw-side*Math.PI/2,.08,20);
+    assert.equal(g.hallWalkHeight(...outside,28),28);
+  }
+  assert.ok(Math.abs(g.hallWalkHeight(...g.hallPoint(0,13),28)-28)<.01);
+  vm.runInContext('hallSteps.b.dead = true', g);
+  assert.equal(g.hallWalkHeight(...g.hallPoint(0,3),28),28);
+});
+
+test('long and short frames cannot skip benches and lamp poles on either approach', () => {
+  const g = walkingScene();
+  const obstacles = vm.runInContext('[...campusBenches,...campusLamps]',g);
+  assert.equal(obstacles.length,12);
+  for (const [x,z] of obstacles) {
+    for (const dt of [1/60,.08,.5]) for (const d of [1,-1]) {
+      const [end] = g.walk([x-d*2,z],-d*Math.PI/2,dt,Math.ceil(1/dt));
+      assert.ok((x-end)*d>.4);
+    }
+  }
 });
