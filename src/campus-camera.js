@@ -12,16 +12,28 @@ const campusViews = [
   ['월영지 서안', -4054, 2169, 9, -4021, 2158, 0],
   ['월영지 동안', -4001, 2146, 16, -4026, 2159, 0],
   ['정문', -3936, 2131, 7, -3960, 2122, 3],
+  ['도서관 동쪽 입면', -4247, 2097, 41, -4327, 2079, 17],
+  ['생활관 중정', -4314, 1795, 16, -4342, 1764, 10],
+  ['본관에서 내려다본 광장', -4139, 2129, 10, -4085, 2129, 2],
+  // Oblique photographs use an absolute camera elevation and fitted lens.
+  // See docs/campus-10.md for reference dimensions and residuals.
+  ['본관 북동쪽 전경', -4044, 2058, { y: 54.14, yaw: 2.3198, tilt: .074, fov: 67.88 }],
+  ['공과대에서 본 캠퍼스', -4027, 2252, { y: 87.91, yaw: .8421, tilt: -.24586, fov: 51.3 }],
+  ['본관 중앙 현관', -4090, 2136.16, { y: 34.33, yaw: 1.42822, tilt: .11598, fov: 29.04 }],
 ];
 
 function visitCampusView(index) {
+  if (!campusViews[index]) return;
   const [, x, z, height, tx, tz, offset] = campusViews[index];
   setCampusCamera('fly');
-  if (!campusLens) return;
-  Object.assign(nav, { x, z, yaw: Math.atan2(x - tx, z - tz) });
+  if (campusLens?.mode !== 'fly') return;
+  const shot = typeof height === 'object' ? height : null;
+  Object.assign(nav, { x, z, yaw: shot?.yaw ?? Math.atan2(x - tx, z - tz) });
   Object.assign(cam, nav);
-  campusLens.height = height;
-  campusLens.tilt = Math.atan2(surface(tx, tz) + offset - surface(x, z) - height, Math.hypot(x - tx, z - tz));
+  const ground = surface(x, z);
+  campusLens.height = shot ? shot.y - ground : height;
+  campusLens.fov = shot?.fov ?? 68;
+  campusLens.tilt = shot?.tilt ?? Math.atan2(surface(tx, tz) + offset - ground - height, Math.hypot(x - tx, z - tz));
   updateCamera(0);
   refreshTiles(true);
 }

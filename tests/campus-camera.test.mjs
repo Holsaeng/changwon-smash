@@ -51,17 +51,18 @@ function walkingScene() {
 
 test('column bases block walkers but each aisle stays open through destruction and repair', () => {
   const g = walkingScene(), yaw = Math.atan2(.9905,.1378);
+  const clearance = vm.runInContext('hallEntry.plinth / 2 + walkerRadius',g);
   for (const r of [-12.55,-7.53,-2.51,2.51,7.53,12.55]) {
     const column = g.hallPoint(r,4.45);
     for (const dead of [false,true,false]) {
       vm.runInContext('hallSteps.b.dead = ' + dead, g);
       assert.equal(g.campusBlocked(...column), !dead);
     }
-    const [x,z] = g.walk(g.hallPoint(r,10), yaw, .5, 2);
-    assert.ok(Math.hypot(x-column[0],z-column[1]) >= 1.45);
+    const [x,z] = g.walk(g.hallPoint(r,1.8), yaw + Math.PI, .5, 2);
+    assert.ok(Math.hypot(x-column[0],z-column[1]) >= clearance - .002);
   }
   for (const r of [-10.04,-5.02,0,5.02,10.04]) {
-    const [x,z] = g.walk(g.hallPoint(r,14),yaw,1/60,120);
+    const [x,z] = g.walk(g.hallPoint(r,17),yaw,1/60,150);
     const [u,v] = g.hallPoint(r,2);
     assert.ok(Math.hypot(x-u,z-v)<.01);
   }
@@ -77,9 +78,34 @@ test('landing extends beyond stairs and cannot be entered or left through its dr
     const outside = g.walk(g.hallPoint(side*18,2),yaw-side*Math.PI/2,.08,20);
     assert.equal(g.hallWalkHeight(...outside,28),28);
   }
-  assert.ok(Math.abs(g.hallWalkHeight(...g.hallPoint(0,13),28)-28)<.01);
+  assert.ok(Math.abs(g.hallWalkHeight(...g.hallPoint(0,16),28)-28)<.01);
   vm.runInContext('hallSteps.b.dead = true', g);
   assert.equal(g.hallWalkHeight(...g.hallPoint(0,3),28),28);
+});
+
+test('the two flights contain 33 risers and join the same continuous walk surface', () => {
+  const g = walkingScene(), h = vm.runInContext('hallEntry',g);
+  assert.equal(g.campusProfile({name:'본관', x:h.x, z:h.z}).floors,4);
+  assert.deepEqual([h.columns.length, h.shaft, h.diameter],[6, 6.85, .7]);
+  const risers = [];
+  g.hallStairMesh({
+    tri() {},
+    face(x,z,u,v,low,high) {
+      if (Math.hypot(x-u,z-v) > 20) risers.push({width:Math.hypot(x-u,z-v),high});
+    },
+  },29,6,true);
+  assert.equal(risers.length,33);
+  assert.ok(risers[0].width > risers.at(-1).width);
+  for (const [i,step] of risers.entries()) {
+    const f = h.bottom - (h.bottom - h.top) * (i+1) / risers.length;
+    assert.ok(Math.abs(g.hallWalkHeight(...g.hallPoint(0,f),29) - step.high) < .001);
+  }
+  for (const side of [-1,1]) {
+    const approach = g.hallPoint(side*12, h.bottom + 1);
+    const end = g.walk(approach, Math.atan2(h.cos,h.sin), .5, 5);
+    assert.ok(g.hallWalkHeight(...end,29) < 33);
+    assert.ok(g.hallWalkHeight(...end,29) > 30);
+  }
 });
 
 test('long and short frames cannot skip benches and lamp poles on either approach', () => {

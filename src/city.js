@@ -188,6 +188,8 @@ function demElevation(x, z) {
 }
 function surface(x, z) {
   const y = demElevation(x, z);
+  if (x > -4160 && x < -4091 && z > 2080 && z < 2177 && typeof hallApronHeight === 'function')
+    return hallApronHeight(x, z, y);
   return x > -4100 && x < -3939 && z > 2078 && z < 2236 && typeof pondSurface === 'function'
     ? pondSurface(x, z, y) : y;
 }

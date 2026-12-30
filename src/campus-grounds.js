@@ -12,11 +12,16 @@ const campusLamps = [
   [-4043, 2169, 1], [-4011, 2169, 1], [-3968, 2110, -1], [-3978, 2128, 1],
 ];
 const campusPoleWidth = .23;
-// Extend the handrails to dry land at both ends. Heights are refreshed when
-// the detailed terrain tile is built, without retaining the mesh.
-const pondDeck = { start: -4039, count: 12, tops: new Float32Array(12).fill(NaN) };
+// The endpoints are the pack's crossing footway. The arch (rise estimated)
+// is described at https://www.knnews.co.kr/news/articleView.php?idxno=245309.
+const pondDeck = { start: -4038.3, end: -4013.3, count: 6, slope: 1.7 / 25 };
+const deckYaw = Math.atan(pondDeck.slope);
 function deckZ(x) {
-  return 2165 - (x + 4036) * 0.04;
+  return 2165.3 - (x - pondDeck.start) * pondDeck.slope;
+}
+function deckRise(i) {
+  const u = 2 * i / pondDeck.count - 1;
+  return .16 + .75 * (1 - u * u);
 }
 let campusPond, pondLevel;
 function indexCampusPond(areas) {
@@ -24,11 +29,7 @@ function indexCampusPond(areas) {
   if (campusPond && heights) pondLevel = demElevation(-4020, 2145);
 }
 
-// One elevation for the pond and both ends of the bridge. The high-detail
-// terrain spans 12.8 m per cell, so even a diagonal must meet the waterline.
-function pondSurface(x, z, y) {
-  if (!campusPond || pondLevel == null) return y;
-  if (pointIn(x, z, campusPond)) return pondLevel;
+function pondBankDistanceSq(x, z) {
   let d2 = Infinity;
   const p = campusPond;
   for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
@@ -37,7 +38,15 @@ function pondSurface(x, z, y) {
     const t = clamp((u * dx + v * dz) / (dx * dx + dz * dz || 1), 0, 1);
     d2 = Math.min(d2, (u - t * dx) ** 2 + (v - t * dz) ** 2);
   }
-  const blend = clamp((Math.sqrt(d2) - 18.2) / 25, 0, 1);
+  return d2;
+}
+
+// One elevation for the pond and both ends of the bridge. The high-detail
+// terrain spans 12.8 m per cell, so even a diagonal must meet the waterline.
+function pondSurface(x, z, y) {
+  if (!campusPond || pondLevel == null) return y;
+  if (pointIn(x, z, campusPond)) return pondLevel;
+  const blend = clamp((Math.sqrt(pondBankDistanceSq(x, z)) - 18.2) / 25, 0, 1);
   return lerp(pondLevel, y, blend * blend * (3 - 2 * blend));
 }
 
@@ -56,7 +65,12 @@ function shadePond(shader) {
       float wave = sin(phase + pondTime) * sin(phase * .63 + pondXY.x * .91 - pondTime * .75 + sin(pondXY.y*.86+pondXY.x));
       float shine = 1.-abs(normalize(pondEye).y);
       float nearWater = 1.-smoothstep(110.,450.,length(pondEye));
+      // Narrow band of aerated water downstream of the spillway.
+      float outflow = abs(dot(pondXY + vec2(5.8,-19.45),vec2(.068,1.))+2.6);
+      float foam = (1.-smoothstep(.2,1.45,outflow + wave*.2)) *
+        (1.-smoothstep(5.,7.,abs(pondXY.x+5.8)));
       diffuseColor.rgb *= .94 + wave * .095 * nearWater;
+      diffuseColor.rgb += vec3(.29,.35,.31) * foam * (.82+wave*.25);
       totalEmissiveRadiance += vec3(.38,.65,.76) * (1.-windowNight*.89) *
         (shine*shine*.22 + nearWater*.18*smoothstep(.79,.99,wave));
     }`);
@@ -86,7 +100,7 @@ function campusObstacle(x, z) {
     }
     return false;
   }
-  if (x >= pondDeck.start && x <= pondDeck.start + pondDeck.count * 2) {
+  if (x >= pondDeck.start && x <= pondDeck.end) {
     const offset = Math.abs(z - deckZ(x));
     if (offset <= 1.35) return false;
     if (offset < 2.25) return true;
@@ -95,17 +109,75 @@ function campusObstacle(x, z) {
 }
 
 function campusDeckHeight(x, z, ground) {
-  const along = x - pondDeck.start, length = pondDeck.count * 2;
+  const along = x - pondDeck.start, length = pondDeck.end - pondDeck.start;
   if (along < -1 || along > length + 1 || Math.abs(z - deckZ(x)) > 1.45) return ground;
-  const u = clamp((along - 1) / 2, 0, pondDeck.count - 1), i = Math.floor(u);
-  const top = lerp(pondDeck.tops[i], pondDeck.tops[Math.min(i + 1, pondDeck.count - 1)], u - i);
-  if (!Number.isFinite(top)) return ground;
-  return lerp(ground, Math.max(ground, top), Math.min(1, along + 1, length + 1 - along));
+  const u = clamp(along / length, 0, 1) * pondDeck.count;
+  const i = Math.min(pondDeck.count - 1, Math.floor(u));
+  return ground + lerp(deckRise(i), deckRise(i + 1), u - i) * Math.min(1, along + 1, length + 1 - along);
 }
 
 function campusBoundary(t) {
   if (t.x > -3934 || t.x + tileSize < -4434 || t.z > 2425 || t.z + tileSize < 1675) return;
   return t.as.find(([kind, name]) => kind === 'university' && name === '경남대학교')?.[2];
+}
+
+// Secondary details share the forest instances and damage grid. Each bed
+// uses an irregular arrangement of low shrubs and broad evergreen crowns.
+function campusPlantings(t, add) {
+  if (t.x === -4608 && t.z === 2048) {
+    for (const side of [-1, 1]) {
+      for (const [r, f, size] of [[18,8,4.5],[23,5,4.1],[29,7,4.6],[34,4,3.7]]) {
+        const [x, z] = hallPoint(side*r, f);
+        add(x,z,size,0x366849,.72);
+        add(x+2,z+side*1.1,size*.72,0x49825b,.69);
+      }
+      for (let i = 0; i < 9; i++) {
+        const [x, z] = hallPoint(side * (16 + i * 2.5), 12.5);
+        add(x,z,1.65,i % 3 ? 0x578644 : 0x456c40,.47);
+      }
+    }
+    for (let i = 0; i < 6; i++) add(-4291+i*1.25,2050+i*4.5,2.3,0x548347,1.42);
+  }
+  if (t.x === -4608 && t.z === 1536) {
+    for (const [x,z] of [[-4328,1787],[-4322,1788],[-4318,1784],[-4345,1785],[-4307,1767]])
+      add(x,z,2.45,0x538157,1.05);
+  }
+}
+
+function paintHallApron(g, hi) {
+  // The main steps face a broad asphalt apron with planted corners.
+  // Local X follows the stairs. Leave the street markings to paintRoads.
+  g.save();
+  g.translate(-4114, 2132.6);
+  g.rotate(.1382);
+  g.fillStyle = '#63646a';
+  g.fillRect(-14, -40, 26, 80);
+  for (const side of [-1, 1]) {
+    g.fillStyle = '#bdbfaf';
+    g.fillRect(-30, side * 27 - 11, 17, 22);
+    g.fillStyle = '#678348';
+    g.fillRect(-29.5, side * 27 - 10.4, 15.6, 20.8);
+    if (hi) {
+      g.fillStyle = '#394f3970';
+      for (let i = -2; i <= 2; i++) {
+        g.beginPath();
+        g.arc(-21 + (i % 2) * 2, side * 27 + i * 3.7, 3.1, 0, tau);
+        g.fill();
+      }
+      g.fillStyle = '#eceada';
+      for (let i = 0; i < 8; i++) g.fillRect(-12, side * (17 + i * 2.8), 5.1, .25);
+    }
+  }
+  if (hi) {
+    g.beginPath();
+    g.strokeStyle = '#eee9d9';
+    g.lineWidth = .32;
+    g.arc(-2, 0, 4, -.5 * Math.PI, .5 * Math.PI);
+    g.stroke();
+    g.fillStyle = '#eee9d9';
+    for (let i = -5; i <= 5; i++) g.fillRect(i * 1.65, -34, .82, 4.2);
+  }
+  g.restore();
 }
 
 function paintCampusGrounds(g, t, hi) {
@@ -118,41 +190,50 @@ function paintCampusGrounds(g, t, hi) {
   for (const [kind, , p] of t.as) {
     if (kind !== 'water' || !pointIn(-4020, 2145, p)) continue;
     trace(g, p, true);
-    const water = g.createLinearGradient(-4040, 2130, -4000, 2180);
-    water.addColorStop(0, '#33867f');
-    water.addColorStop(0.55, '#57b9ac');
-    water.addColorStop(1, '#9aceb2');
+    // Both basins share the surveyed outline in the pack. The neck, not
+    // a second unrelated water polygon, is where the crossing lies.
+    for (const [width, color] of [[7, '#a89f8e'], [6, '#d9c7a8'], [2, '#827d6f']]) {
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      g.stroke();
+    }
+    g.save();
+    g.clip();
+    const water = g.createLinearGradient(-4028.52, 2124.45, -4023.76, 2194.45);
+    water.addColorStop(0, '#257b72');
+    water.addColorStop(.43, '#4aada2');
+    water.addColorStop(.56, '#70c7b5');
+    water.addColorStop(.57, '#45998c');
+    water.addColorStop(1, '#339686');
     g.fillStyle = water;
     g.fill();
-    for (const [width, color] of [[10, '#a3dcb742'], [5, '#428779a6'], [2, '#cdd5aa']]) {
+    for (const [width, color] of [[10, '#ace4b52e'], [5, '#2d716982'], [2, '#264d4099']]) {
       g.strokeStyle = color;
       g.lineWidth = width;
       g.stroke();
     }
     if (hi) {
-      g.save();
-      g.clip();
       const random = rng(2145);
-      g.fillStyle = '#d8f6e480';
+      g.fillStyle = '#d8f6e45c';
       for (let i = 0; i < 96; i++) g.fillRect(-4056 + random() * 72, 2122 + random() * 69, 1 + random() * 4, 0.52);
-      g.restore();
+      line(g, [pondDeck.start, deckZ(pondDeck.start), pondDeck.end, deckZ(pondDeck.end)], 6, '#16494566');
     }
+    g.restore();
   }
 
-  // Paved forecourt between the main building and Woryeong pond.
-  g.save();
-  g.translate(-4114, 2130);
-  g.rotate(0.18);
-  g.fillStyle = '#c5b8a1';
-  g.fillRect(-20, -36, 40, 72);
-  g.fillStyle = '#e1d4be';
-  g.fillRect(-18, -34, 36, 68);
-  if (hi) {
-    g.fillStyle = '#b7ab98';
-    for (let i = -30; i <= 30; i += 6) g.fillRect(-18, i, 36, 0.65);
-    for (let i = -12; i <= 12; i += 6) g.fillRect(i, -34, 0.65, 68);
+  // Stone approaches lead from the library and dormitory to their respective courts.
+  for (const path of [
+    [-4305,2074,-4288,2070,-4276,2086],
+    [-4330,1758,-4325,1776,-4307,1791,-4292,1794],
+    [-4352,1796,-4325,1776,-4306,1771],
+  ]) {
+    line(g, path, 5.6, '#928877');
+    line(g, path, 4.8, '#d6cbb5');
   }
-  g.restore();
+  g.fillStyle = '#82a568';
+  g.beginPath();
+  g.ellipse(-4322, 1786, 9, 5, -.36, 0, tau);
+  g.fill();
   for (const [radius, color] of [[12, '#d9cfb8'], [9, '#719c59'], [6, '#ac997b']]) {
     g.beginPath();
     g.arc(-4085, 2129, radius, 0, tau);
@@ -230,6 +311,47 @@ function campusStoneMaterial() {
   };
   return material;
 }
+// The upper pool below Engineering I spills under Woryeong bridge.
+// https://knnews.kyungnam.ac.kr/news/articleView.html?idxno=623
+// Keep the spillway inside the blocked shoreline. Rock sizes and fall height
+// are illustrative. The fountain is not continuously operated.
+function addPondBanks(box, y, p) {
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const x = (p[i] + p[j]) / 2, z = (p[i + 1] + p[j + 1]) / 2;
+    const dx = p[i] - p[j], dz = p[i + 1] - p[j + 1];
+    const length = Math.hypot(dx, dz);
+    if (length < .1) continue;
+    box(x, y + .02, z, length + .25, .24, .52, i % 4 ? 0x958c77 : 0xaaa28e, Math.atan2(-dz, dx));
+  }
+  // Two shelves face the smaller basin from its southern bank.
+  const rock = (x, h, z, w, depth, color) => box(x, y + h / 2, z, w, h, depth, color, .44);
+  rock(-4039.7, 2.5, 2187.4, 8.7, 1.9, 0x756e62);
+  rock(-4040.4, 1.1, 2185.9, 9.1, 1.6, 0x978974);
+  rock(-4040.1, 2.52, 2186.5, 4.9, .25, 0x93d5cf);
+  rock(-4040.7, 1.14, 2185.2, 6.6, .3, 0xb8e7de);
+  rock(-4040.2, 1.16, 2185.9, 5.6, 1.5, 0x75beb9);
+  rock(-4040.9, .09, 2184.8, 6.9, .7, 0xc3eee7);
+  rock(-4043.3, 2.85, 2188.3, 1.8, 1.5, 0x807568);
+  rock(-4036.8, 2.05, 2185.2, 2.1, 2, 0x6c6b62);
+}
+
+function addPondDeck(box, y) {
+  const dx = (pondDeck.end - pondDeck.start) / pondDeck.count;
+  const run = dx / Math.cos(deckYaw);
+  for (let i = 0; i <= pondDeck.count; i++) {
+    const x = pondDeck.start + i * dx, z = deckZ(x), top = y + deckRise(i);
+    for (const side of [-1, 1]) box(x, top + .47, z + side * 1.8, .2, 1.24, .2, 0x50483d, deckYaw);
+    if (i === pondDeck.count) break;
+    const rise = deckRise(i + 1) - deckRise(i), tilt = Math.atan2(rise, run);
+    const length = Math.hypot(run, rise), mid = top + rise / 2;
+    const mx = x + dx / 2, mz = deckZ(mx);
+    box(mx, mid - .18, mz, length + .025, .36, 3.8, i % 2 ? 0xaa7653 : 0xa37050, deckYaw, tilt);
+    for (const side of [-1, 1]) {
+      box(mx, mid + 1.02, mz + side * 1.8, length, .15, .18, 0x764c34, deckYaw, tilt);
+    }
+  }
+}
+
 function addCampusGrounds(t, pos, n) {
   if (!campusBoundary(t)) return;
   const owns = (x, z) => x >= t.x && x < t.x + tileSize && z >= t.z && z < t.z + tileSize;
@@ -279,17 +401,10 @@ function addCampusGrounds(t, pos, n) {
     box(x, y + .18, z, 2.2, .52, .62, 0x936248, benchYaw);
     box(x, y + .68, z + (z < 2130 ? -.32 : .32), 2.2, .5, .12, 0x714738, benchYaw);
   }
-  for (let i = 0; i < pondDeck.count; i++) {
-    const x = pondDeck.start + 1 + i * 2, z = deckZ(x);
-    if (!owns(x, z)) continue;
-    const y = height(x, z);
-    pondDeck.tops[i] = y + 0.41;
-    box(x, y, z, 2.01, 0.82, 3.8, 0xac7851, 0.04);
-    for (const side of [-1, 1]) {
-      box(x, y + 0.85, z + side * 1.8, 0.19, 1.2, 0.19, 0x564639);
-      // The level span fits one tile. Share a rail across each pair of planks.
-      if (i % 2 === 0) box(x + 1, y + 1.46, deckZ(x + 1) + side * 1.8, 4.05, 0.16, 0.18, 0x795538, 0.04);
-    }
+  if (owns(-4020, 2145)) {
+    const y = height(-4020, 2145);
+    addPondDeck(box, y);
+    if (campusPond) addPondBanks(box, y, campusPond);
   }
   for (let i = 0; i < 12; i++) {
     const x = -4239.8 - i * 0.58, z = 2109 + i * 4.4;

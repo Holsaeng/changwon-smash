@@ -9,7 +9,7 @@ for (const file of ['assets/three.bc138621.min.js', 'src/city.js', 'src/campus-g
   runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), g);
 }
 const { city } = JSON.parse(readFileSync(new URL('../src/pack.json', import.meta.url)));
-const { areas } = JSON.parse(gunzipSync(readFileSync(new URL('../' + city, import.meta.url))));
+const { areas, roads } = JSON.parse(gunzipSync(readFileSync(new URL('../' + city, import.meta.url))));
 
 test('campus decorations match both triangles of a non-planar terrain cell', () => {
   const t = {x: 0, z: 0};
@@ -19,6 +19,7 @@ test('campus decorations match both triangles of a non-planar terrain cell', () 
 });
 
 test('pack campus geometry is batched once per occupied tile and shared on reload', () => {
+  g.indexCampusPond(areas);
   const as = areas.filter(a => a[1] === '경남대학교');
   assert.equal(as.length, 1);
   const meshes = [];
@@ -50,12 +51,33 @@ test('walking respects both gateposts, the horse and the mapped Woryeong shoreli
   assert.equal(g.campusObstacle(-4025, g.deckZ(-4025) - 1.8), true);
 });
 
-test('deck elevation matches the rendered planks and blends onto land', () => {
-  const t = {x: -4096, z: 2048, as: areas.filter(a => a[1] === '경남대학교'), group: new g.THREE.Group()};
-  g.addCampusGrounds(t, {getY: () => 10}, 40);
-  assert.ok(Math.abs(g.campusDeckHeight(-4020, g.deckZ(-4020), 10) - 10.41) < 1e-5);
+test('Woryeong arch follows the mapped crossing and walkers match each sloped panel', () => {
+  const [, path] = roads.find(([kind, p]) => kind === 'footway' && p[0] === -4038.3 && p[2] === -4013.3);
+  const panels = [];
+  g.addPondDeck((...box) => { if (box[5] === 3.8) panels.push(box); }, 10);
+  assert.equal(panels.length, 6);
+  const [x0, z0, x1, z1] = path;
+  for (let i = 0; i <= 100; i++) {
+    const x = x0 + (x1 - x0) * i / 100, z = z0 + (z1 - z0) * i / 100;
+    const [cx, cy, , , thickness, , , yaw, tilt] = panels[Math.min(5, Math.floor(i * 6 / 100))];
+    assert.ok(Math.abs(g.deckZ(x) - z) < 1e-6);
+    const top = cy + (x - cx) / Math.cos(yaw) * Math.tan(tilt) + thickness / (2 * Math.cos(tilt));
+    assert.ok(Math.abs(g.campusDeckHeight(x, z, 10) - top) < .002);
+  }
+  assert.ok(g.campusDeckHeight(-4025.8, g.deckZ(-4025.8), 10) > 10.9);
   assert.equal(g.campusDeckHeight(-4040, g.deckZ(-4040), 10), 10);
   assert.equal(g.campusDeckHeight(-4020, 2145, 10), 10);
+});
+
+test('the two-stage spillway stays inside the blocked upper basin', () => {
+  g.indexCampusPond(areas);
+  const pond = runInContext('campusPond', g);
+  const pieces = [];
+  g.addPondBanks((...box) => pieces.push(box), 10, pond);
+  for (const [x, , z] of pieces.slice(pond.length / 2)) {
+    assert.equal(g.campusObstacle(x, z), true);
+    assert.ok(z > g.deckZ(x));
+  }
 });
 
 test('Woryeong stays level at both banks, including nearby high-detail triangle vertices', () => {

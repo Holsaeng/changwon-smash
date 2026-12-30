@@ -740,7 +740,9 @@ function updateCamera(dt) {
   trauma = Math.max(0, trauma - 1.75 * dt);
   impulse = Math.max(0, impulse - 3.8 * dt);
   fovBoost *= dt ? Math.exp(-dt * 9) : 0;
-  const targetFov = exploring ? 68 : 38 + (shake ? fovBoost : 0);
+  // The reference lenses are for landscape. Allow more room in portrait.
+  const explorationFov = exploring && camera.aspect >= 1 ? campusLens.fov ?? 68 : 68;
+  const targetFov = exploring ? explorationFov : 38 + (shake ? fovBoost : 0);
   // Keep the sea and shallow seabed (only 0.76 m apart) in distinct
   // depth bins at overview distances, retaining close inspection at street level.
   const near = exploring ? 0.18 : clamp(Math.floor(cam.dist / 120), 1, 18);

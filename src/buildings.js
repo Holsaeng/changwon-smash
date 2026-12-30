@@ -49,14 +49,16 @@ function shopSigns() {
       '#b95830',
       '#d55c7d',
       '#485474',
-      '#385682',
+      '#c7c8c6',
     ][i] || '#1d4769';
+    const library = labels[i] === '중앙도서관';
+    if (library) g.fillStyle = '#f6f5f0';
     g.fillRect(0, i * 128, 512, 128);
-    g.fillStyle = '#fff9e7';
+    g.fillStyle = library ? '#304966' : i === 15 ? '#4a5056' : '#fff9e7';
     g.font = '900 85px Pretendard, Malgun Gothic, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(i < 16 ? labels[i].split('').join(' ') : labels[i], 256, i * 128 + 66, 465);
+    g.fillText(i < 16 || library ? labels[i].split('').join(' ') : labels[i], 256, i * 128 + 66, 465);
   }
   // The centre flag occupies the first unused 128-unit sign row (mode 47).
   g.save();
@@ -521,8 +523,9 @@ class Batch {
   }
   build(b, hi) {
     const profile = b.campus && typeof campusProfile === 'function' && campusProfile(b);
-    const dorm = profile && profile.kind === 'dorm';
-    const residence = dorm && b.name === '제1한마생활관';
+    if (profile && profile.kind === 'hall') return buildCampusHall(this, b, hi);
+    if (profile && profile.kind === 'library') return campusLibrary(this, b, hi, profile);
+    if (profile && profile.kind === 'dorm') return campusDorm(this, b, hi, profile);
     let p = b.poly,
       y = b.y + b.h,
       rand = rng(b.id * 39603 + 1678);
@@ -537,9 +540,7 @@ class Batch {
         u = p[j],
         v = p[j + 1],
         w = Math.hypot(u - x, v - z);
-      const wing = residence ? dormWing((x + u) / 2, (z + v) / 2) : 0;
-      const wall = residence ? [0xe2c7b0, 0xc3a292, 0xead3ba][wing] : b.color;
-      let count = Math.max(1, Math.round(w / (dorm ? 3.15 : b.apt ? 4.4 : b.uni ? 3.5 : 3.8)));
+      let count = Math.max(1, Math.round(w / (b.apt ? 4.4 : b.uni ? 3.5 : 3.8)));
       let t = b.low,
         base = b.y + 0.55;
       let faceMode =
@@ -547,31 +548,11 @@ class Batch {
           ? 0 : b.mode + ((b.id + i) % 40) / 128 + ((b.id * 5) & 7) / 1024;
       if (hi && b.w > 5) {
         this.face(x, z, u, v, t, base, b.uni ? 0x9f8c81 : 0x98a2a7);
-        if (profile && profile.kind === 'library' && w > 6) {
-          const split = base + (y - .48 - base) * .4;
-          this.face(x, z, u, v, base, split, 0xbda58d, faceMode, count + 1, 4);
-          this.face(x, z, u, v, split, y - .48, wall, faceMode, count, 6);
-        } else this.face(x, z, u, v, base, y - 0.48, wall, faceMode, count, b.floors);
+        this.face(x, z, u, v, base, y - 0.48, b.color, faceMode, count, b.floors);
         if (profile && w > 10) {
           const ox = (v - z) / w, oz = (x - u) / w;
-          const band = (level, height, depth, tint) =>
-            this.box((x + u) / 2 + ox * depth * .36, level, (z + v) / 2 + oz * depth * .36,
-              w, height, depth, -Math.atan2(v - z, u - x), tint);
-          band(y - .53, .56, .48, trim);
-          if (dorm) {
-            band(base + (y - .48 - base) / b.floors, .3, .46, 0xb39982);
-            if (w > 18) {
-              const cx = (x + u) / 2, cz = (z + v) / 2;
-              this.box(cx + ox * .22, base, cz + oz * .22, 2.8, y - base + 1.2,
-                .76, -Math.atan2(v - z, u - x), 0xb3977e);
-              this.face(cx + ox * .63 + oz, cz + oz * .63 - ox,
-                cx + ox * .63 - oz, cz + oz * .63 + ox, base, y, 0x466379, 3, 2, b.floors);
-            }
-          } else if (profile.kind === 'library') {
-            band(base + (y - .48 - base) * .4, .42, .86, 0xf0e1c9);
-          } else if (profile.kind === 'hall') {
-            band(base + (y - .48 - base) / b.floors, .32, .65, 0xe7ddcf);
-          }
+          this.box((x + u) / 2 + ox * .173, y - .53, (z + v) / 2 + oz * .173,
+            w, .56, .48, -Math.atan2(v - z, u - x), trim);
         }
         this.face(x, z, u, v, y - 0.48, y, trim);
         if (b.store && w > 7 && b.h > 7 && (b.id + (i >> 1)) % 2 === 0) {
@@ -601,7 +582,7 @@ class Batch {
               typeof campusShopfront === 'function')
             campusShopfront(this, b, tx, tz, ax, az, l, base);
         }
-      } else this.face(x, z, u, v, t, y, wall, faceMode, count, b.floors, -(base - t) / 3.5);
+      } else this.face(x, z, u, v, t, y, b.color, faceMode, count, b.floors, -(base - t) / 3.5);
     }
     if (b.hip) {
       this.hipRoof(b, y);
@@ -609,7 +590,7 @@ class Batch {
     }
     this.top(p, b.tri, y, b.roof, hi ? 6 : 0);
     if (!hi || short < 5) return;
-    if (profile && profile.kind !== 'hall') campusEntrance(this, b, profile);
+    if (profile) campusEntrance(this, b, profile);
     const c = Math.cos(b.angle),
       s = Math.sin(b.angle);
     const roofBox = (u, v, w, d, h, col, top, mode = 0) => {
@@ -621,7 +602,7 @@ class Batch {
         }
       this.box(x, y, z, w, h, d, b.angle, col, top, mode);
     };
-    if (long > 11 && b.type !== 'stadium' && !(b.campus && b.name === '본관')) {
+    if (long > 11 && b.type !== 'stadium') {
       const k = b.apt || b.uni ? 1.4 : 0.85;
       const solar = b.d > 10 && rand() < (b.uni ? 0.61 : b.industrial ? 0.72 : b.store ? 0.32 : 0);
       let times = Math.min(8, Math.max(1, Math.floor(long / 20)));
@@ -644,54 +625,6 @@ class Batch {
           );
         } else if (b.d > 9 && b.w > 15) {
           roofBox(offx, offz + (offz > 0 ? -1 : 1) * (d * 0.5 + 1.5), 3.8, 1.9, 1.18, 0x607384, 0xc6d2d5, 9);
-        }
-      }
-    }
-    if (b.campus && b.name === '본관') {
-      const a = -1.709, at = hallPoint, h = hallEntry;
-      const block = (r, f, level, w, h, d, shade, top = shade) => {
-        let [x, z] = at(r, f);
-        this.box(x, b.y + level, z, w, h, d, a, shade, top);
-      };
-      block(0, -12, 21, 25, 2.4, 8, 0xd6d0bd, 0xb3b9b2);
-      const foot = surface(...at(0, h.bottom)), rise = b.y + 3.65 - foot;
-      hallSteps = { b, foot, rise };
-      const steps = Math.max(10, Math.min(28, Math.ceil(rise / 0.28)));
-      for (let i = 0; i < steps; i++) {
-        const depth = (h.bottom - h.top) / steps;
-        block(0, h.bottom - (i + 0.5) * depth, foot - b.y - 3, h.stairHalf * 2,
-          3 + rise * (i + 1) / steps, depth + 0.02, i % 2 ? 0xbdb4a5 : 0xd3cbbc, 0xeae4d9);
-      }
-      block(0, 2.7, -4, h.landingHalf * 2, 7.65, (h.top - 2.7) * 2, 0xe6dac4);
-      // Recessed glazed lobby behind the portico.
-      block(0, 0.52, 3.65, 15, 4.6, 0.55, 0x26445e);
-      for (let i = -4; i <= 4; i++) {
-        block(i * 1.85, 0.84, 3.65, 0.12, 4.6, 0.14, 0xdedacc);
-      }
-      block(0, 0.84, 6.95, 15, 0.16, 0.14, 0xdedacc);
-      block(0, 1.33, 8.2, 15.6, 0.34, 2.2, 0xbab5a9);
-      block(0, 2.7, 16, 31, 2, 6.5, 0xeee1cb);
-      block(0, 2.7, 18, 31.7, 0.6, 6.8, 0xf5eee2);
-      for (const o of h.columns) {
-        block(o, h.row, 3.5, h.plinth, 0.8, h.plinth, 0xdbcebd);
-        const [cx, cz] = at(o, h.row);
-        campusColumn(this, cx, cz, b.y + 4.3, b.y + 15.45);
-        block(o, h.row, 15.45, 2.1, 0.55, 2.1, 0xffefdd);
-      }
-      for (const side of [-1, 1]) {
-        block(side * 13.9, 5.1, 3.65, 1.6, 1.1, 1.48, 0xada493);
-        block(side * 13.9, 5.1, 4.75, 1.45, .65, 1.32, 0x51814f);
-        block(side * 9.8, 6.16, 16.35, 6.8, .15, .16, 0xc4b39e);
-      }
-      let [x1, z1] = at(-6, 6.05),
-        [x2, z2] = at(6, 6.05);
-      this.face(x1, z1, x2, z2, b.y + 16, b.y + 18, 0xffffff, 25);
-      for (let i = -1; i <= 1; i++) {
-        block(i * 6, -2, 21, 0.21, 6.4, 0.21, 0x576d7b);
-        block(i * 6 + 1.3, -2, 25.5, 2.6, 1.67, 0.1, i ? 0x3067a5 : 0xfff8f0);
-        if (i === 0) {
-          const [fx, fz] = at(0, -1.92), [ex, ez] = at(2.6, -1.92);
-          this.face(fx, fz, ex, ez, b.y + 25.5, b.y + 27.17, 0xffffff, 47);
         }
       }
     }

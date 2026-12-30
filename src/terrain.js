@@ -243,7 +243,8 @@ let treeQueue = [];
 function paint(t, hi, lamps) {
   const mobile =
     (typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches) || Math.min(W(), H()) < 680;
-  const n = hi ? (mobile ? 512 : 1024) : 256;
+  const mainCampus = t.x === -4608 && t.z === 2048;
+  const n = hi ? (mobile && !mainCampus ? 512 : 1024) : 256;
   if (!base40) {
     base40 = canvas(40);
     base40Ctx = base40.getContext('2d');
@@ -297,6 +298,8 @@ function paint(t, hi, lamps) {
   }
   if (window.paintBallparks) window.paintBallparks(g, t);
   paintRoads(g, t.rs, hi);
+  // Draw the shared apron over service-road borders, before the lamp mask.
+  if (t.x === -4608 && t.z === 2048 && typeof paintHallApron === 'function') paintHallApron(g, hi);
   if (hi && t.x === -4096 && t.z === 2048) {
     g.save();
     g.translate(-3972, 2116.7);
@@ -762,7 +765,30 @@ function forest(t, hi) {
     )[Math.floor(rand() * (isPark ? 6 : 5))];
     if (Math.abs(x - 5450) < 85 && z > 3960 && z < 5550 && rand() < 0.81)
       col = rand() < 0.6 ? 0xffa9bf : 0xffc9d3;
-    trees.push([x, y, z, r, col, rand()]);
+    let shape = rand();
+    // Dark pine beds frame the hall. Keep the same trees, masks and RNG.
+    if (x > -4146 && x < -4119 && z > 2089 && z < 2168) {
+      const lateral = Math.abs((z - 2128.65) * .9905 - (x + 4142.25) * .1378);
+      if (lateral > 15.5) {
+        col = shape < .55 ? 0x306347 : 0x487549;
+        r = Math.max(r, 3.6);
+        shape *= .64;
+      }
+    }
+    // Reuse the existing trees and their damage cells. Azaleas near the
+    // water, cherry blossoms further back, and pockets of evergreen foliage.
+    if (x > -4070 && x < -3969 && z > 2108 && z < 2205 && typeof campusPond !== 'undefined' && campusPond) {
+      const distance = pondBankDistanceSq(x, z);
+      if (distance <= 4 * 4) {
+        r = .65 + shape * .42;
+        col = shape < .45 ? 0xc34773 : 0x568347;
+        shape *= .22;
+      } else if (distance < 14 * 14 && shape < .77) {
+        col = shape < .38 ? 0xffd6df : 0xffedf1;
+        shape *= .62;
+      }
+    }
+    trees.push([x, y, z, r, col, shape]);
   };
   if (hi)
     for (let [k, p] of t.rs) {
@@ -805,6 +831,12 @@ function forest(t, hi) {
               add(q, w, 2.1 + rand() * 2.4, true);
           }
       }
+  const naturalCount = trees.length;
+  if (typeof campusPlantings === 'function') {
+    campusPlantings(t, (x,z,r,color,ratio) => {
+      if (inside(x,z) && allowed(x,z)) trees.push([x,surface(x,z),z,r,color,ratio]);
+    });
+  }
   t.caps = t.trunks = t.treeData = null;
   if (!trees.length) return;
   let caps = new T.InstancedMesh(hi ? canopyGeo : distantCanopyGeo, leafMat, trees.length),
@@ -812,8 +844,10 @@ function forest(t, hi) {
   const treeData = new Array(trees.length);
   const bits = treeDamage.get(t.id)?.bits;
   trees.forEach(([x, y, z, r, col, f], i) => {
-    let h = r * (0.84 + f * 0.95);
+    const planted = i >= naturalCount;
+    const h = r * (planted ? f : .84 + f * .95);
     treeData[i] = { x, y, z, r, h, col, dead: treeIsDown(bits, t, x, z), falling: false };
+    if (planted) treeData[i].planted = true;
     standTree(caps, trunks, i, treeData[i]);
     caps.setColorAt(i, _treeCol.set(col));
     if (hi) trunks.setColorAt(i, _treeCol.set(0x937253));
@@ -851,7 +885,9 @@ function destroyTreesInRadius(x, z, r, tool = 'smash', baseDelay = 0, turn = nul
           const d = Math.sqrt(d2),
             u = clamp(d * invR, 0, 1);
           let delay;
-          if (tool === 'quake') delay = 0.08 + 1.15 * u + Math.random() * 0.08;
+          // Garden plantings never advance the shared attack RNG.
+          if (tr.planted) delay = .02 + .16 * u;
+          else if (tool === 'quake') delay = 0.08 + 1.15 * u + Math.random() * 0.08;
           else if (tool === 'meteor') delay = 0.48 + 0.26 * u + Math.random() * 0.05;
           else if (tool === 'vortex') delay = 0.12 + 0.72 * u + Math.random() * 0.06;
           else if (tool === 'singularity') delay = 0.25 + 1.3 * u + Math.random() * 0.06;
@@ -920,7 +956,7 @@ function advanceTrees(dt) {
       caps.setMatrixAt(idx, _zeroMat);
       if (trunks) trunks.setMatrixAt(idx, _zeroMat);
       dirtyTiles.add(t);
-      if (fx && fx.spawnTreeDebris && (debrisCount < 10 || (debrisCount < 18 && Math.random() < 0.35))) {
+      if (!tr.planted && fx && fx.spawnTreeDebris && (debrisCount < 10 || (debrisCount < 18 && Math.random() < 0.35))) {
         fx.spawnTreeDebris(tr.x, tr.y + tr.h, tr.z, tr.col, item.ox, item.oz);
         debrisCount++;
       }
