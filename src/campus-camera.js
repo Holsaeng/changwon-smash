@@ -130,6 +130,16 @@ function campusMove(dt) {
   nav.z = z;
 }
 
+function campusWalkGround(x, z) {
+  // On steep roads the elevation field can lie below the rendered triangles.
+  // Read the current tile each time so reloads and LOD swaps cannot leave stale heights.
+  const t = tiles.get(key(Math.floor(x / tileSize), Math.floor(z / tileSize)));
+  const geo = t?.ground?.geometry;
+  return geo
+    ? campusMeshHeight(t, geo.attributes.position, geo.parameters.widthSegments, x, z)
+    : surface(x, z);
+}
+
 function campusPose(y) {
   if (campusLens.mode === 'walk') y = campusDeckHeight(cam.x, cam.z, hallWalkHeight(cam.x, cam.z, y));
   const { tilt, height } = campusLens;

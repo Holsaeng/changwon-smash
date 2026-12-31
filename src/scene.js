@@ -731,11 +731,6 @@ function updateCamera(dt) {
   nav.z = clamp(nav.z, -21400, 18300);
   const a = dt === 0 ? 1 : 1 - Math.exp(-dt * 14);
   for (let k in cam) cam[k] = lerp(cam[k], nav[k], a);
-  let y = surface(cam.x, cam.z),
-    h = cam.dist * Math.cos(cam.pitch),
-    dy = cam.dist * Math.sin(cam.pitch);
-  let x = cam.x + h * Math.sin(cam.yaw),
-    z = cam.z + h * Math.cos(cam.yaw);
   const effTrauma = Math.min(1, Math.max(trauma, impulse * 0.45));
   trauma = Math.max(0, trauma - 1.75 * dt);
   impulse = Math.max(0, impulse - 3.8 * dt);
@@ -756,8 +751,13 @@ function updateCamera(dt) {
   const sx = amp * (Math.sin(clock * 47.3) * 0.6 + Math.sin(clock * 89.1) * 0.4);
   const sy = amp * (Math.cos(clock * 53.7) * 0.6 + Math.sin(clock * 97.4) * 0.4);
   const sz = amp * (Math.sin(clock * 41.9) * 0.5 + Math.cos(clock * 73.2) * 0.5);
+  const y = exploring?.mode === 'walk' ? campusWalkGround(cam.x, cam.z) : surface(cam.x, cam.z);
   if (exploring) campusPose(y);
   else {
+    const h = cam.dist * Math.cos(cam.pitch),
+      dy = cam.dist * Math.sin(cam.pitch),
+      x = cam.x + h * Math.sin(cam.yaw),
+      z = cam.z + h * Math.cos(cam.yaw);
     camera.position.set(x + sx, Math.max(y + dy, surface(x, z) + 25) + sy, z + sz);
     camera.lookAt(cam.x + sx * 0.35, y + sy * 0.2, cam.z + sz * 0.35);
     if (s2 > 0.001) camera.rotateZ(s2 * 0.032 * Math.sin(clock * 61.5));
