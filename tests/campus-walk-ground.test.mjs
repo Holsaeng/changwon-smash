@@ -12,7 +12,8 @@ const g = createContext({
   elevation: new Int16Array(Uint8Array.from(gunzipSync(read(pack.dem))).buffer),
 });
 for (const file of ['assets/three.bc138621.min.js', 'src/city.js', 'src/campus-grounds.js',
-  'src/terrain.js', 'src/campus-architecture.js', 'src/campus-camera.js', 'src/scene.js']) {
+  'src/campus-paths.js', 'src/terrain.js', 'src/campus-architecture.js', 'src/buildings.js',
+  'src/campus-camera.js', 'src/scene.js']) {
   runInContext(read(file).toString(), g);
 }
 // Keep the game's real DEM, pond, terrain triangulation and camera. Skip canvas painting.
@@ -53,6 +54,71 @@ test('engineering approach follows the loaded terrain in both LODs, even after a
     }
     tile.ground = null;
     assert.equal(height(-4077, 2184), g.surface(-4077, 2184) + 1.8);
+  }
+});
+
+test('field stairways follow the loaded terrain and meet the engineering landings', () => {
+  runInContext("campusLens = { mode:'walk', height:1.8, tilt:0 }",g);
+  const city=JSON.parse(gunzipSync(read(pack.city)));
+  const outlines=[5382,5383,5384].map(id=>city.buildings[id][3]);
+  for (const i of [-8,-9]) {
+    const tile=g.tile(i,4);
+    tile.group=new g.THREE.Group();
+    g.makeGround(tile,true);
+    const mesh=runInContext('new Batch()',g);
+    g.buildCampusPaths(mesh,tile);
+    assert.ok(mesh.pos.every(Number.isFinite));
+    for(const {s,levels} of tile.ground.userData.flights) {
+      assert.ok(levels.at(-1)>levels[0]);
+      let last;
+      for(let k=0;k<=100;k++){
+        const x=s.x+(s.u-s.x)*k/100,z=s.z+(s.v-s.z)*k/100;
+        assert.ok(x>=tile.x && x<tile.x+512 && z>=tile.z && z<tile.z+512);
+        assert.ok(!outlines.some(p=>g.pointIn(x,z,p)), 'entrance cannot run inside a building');
+        assert.ok(!g.campusPathBlocked(x,z), 'centre line must be clear');
+        const eye=height(x,z);
+        if(k) assert.ok(Math.abs(eye-last)<.24, 'unexpected walking step');
+        last=eye;
+      }
+    }
+  }
+  for (const [x,z,level] of runInContext('campusLandings',g)) {
+    assert.ok(Math.abs(height(x,z)-level-1.8)<.001);
+  }
+  assert.equal(g.campusPathBlocked(-3981,2123),true);
+  assert.equal(g.campusPathBlocked(-3960,2122),false);
+  assert.equal(g.campusPathBlocked(-4120,2245),true);
+});
+
+test('approaches stay clear at the gate arm, hall tile seam and passage ends', () => {
+  runInContext("campusLens = { mode:'walk', height:1.8, tilt:0 }", g);
+  for (const i of [-8, -9]) {
+    const tile = g.tile(i, 4);
+    tile.group = new g.THREE.Group();
+    g.makeGround(tile, true);
+    g.buildCampusPaths(runInContext('new Batch()', g), tile);
+  }
+  for (const path of [
+    [[-3960,2122], [-3979,2115], [-4009,2102]],
+    [[-4084,2121], g.hallPoint(0,38), g.hallPoint(0,15)],
+    [[-4070,2224], [-4091,2221], [-4091,2192], [-4085,2182]],
+  ]) {
+    let [x,z] = path[0], previous = height(x,z);
+    for (const [u,v] of path.slice(1)) {
+      const count = Math.ceil(Math.hypot(u-x,v-z)*10);
+      for (let k = 1; k <= count; k++) {
+        const a = x+(u-x)*k/count, b = z+(v-z)*k/count;
+        assert.ok(!g.campusPathBlocked(a,b), `blocked at ${a}, ${b}`);
+        const y = height(a,b);
+        assert.ok(Math.abs(y-previous) < .1, `vertical jump at ${a}, ${b}`);
+        previous = y;
+      }
+      x = u;
+      z = v;
+    }
+  }
+  for (const [x,z] of [[-4091,2205], [-4118,2244], [-4021,2204], [-4126,2086]]) {
+    assert.ok(g.overlapsCampusPath(x,z));
   }
 });
 

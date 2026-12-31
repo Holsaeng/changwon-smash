@@ -66,6 +66,36 @@ test('campus DEM preserves local elevation and blends into the regional scale', 
   assert.equal(prev, 0.76);
 });
 
+test('Gowun passage is open at walking height, with solid returns and an overhead floor', () => {
+  const city = JSON.parse(gunzipSync(read(JSON.parse(read('src/pack.json')).city)));
+  const [h,type,name,poly]=city.buildings[5382];
+  const b=g.styleBuilding({id:5382,h,type,name,poly,x:poly[0],z:poly[1]});
+  // Geometry UUIDs use Math.random. Keep the gameplay RNG guard above active.
+  const rayContext=createContext({});
+  runInContext(read('assets/three.bc138621.min.js').toString(),rayContext);
+  const T=rayContext.THREE;
+  for(const hi of [true,false]){
+    const batch=new Batch();
+    batch.build(b,hi);
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(batch.pos,3));
+    const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({side:T.DoubleSide}));
+    const cast=(x,y,z,dx,dy,dz)=>new T.Raycaster(new T.Vector3(x,y,z),
+      new T.Vector3(dx,dy,dz)).intersectObject(mesh);
+    for(const x of [-4094,-4091,-4088]) {
+      assert.ok(g.inGowunPass(b,x));
+      assert.equal(cast(x,6.8,2224,0,0,-1).length,0);
+      assert.ok(cast(x,6.8,2207,0,1,0).length);
+    }
+    for (const x of [-4096,-4086]) {
+      assert.ok(!g.inGowunPass(b,x));
+      assert.ok(cast(x,6.8,2224,0,0,-1).length);
+    }
+    assert.ok(!g.inGowunPass({...b,id:5384},-4091));
+    assert.equal(batch.uv.some((v,i)=>i%3===2 && v===48),hi);
+  }
+});
+
 test('both repair scans preserve campus sign and flag indices and clear their tags', () => {
   const attr = new g.THREE.Float32BufferAttribute([0, 0, 32, 0, 0, 47], 3);
   const t = { blocks: { geometry: { attributes: { facade: attr } } } };

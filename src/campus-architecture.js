@@ -365,6 +365,29 @@ function hallBronzes(batch, base) {
     limb(waist,[-.05,-.12,0],.19);
     limb(shoulder,[.25,.09,1.18],.15);
     limb(shoulder,side>0 ? [.14,-.06,2.55] : [-.33,.85,1.99],.13);
+    // Field views 19–20, looking toward the doors. Positive r is the left pedestal.
+    if (side > 0) {
+      const [x,z] = hallPoint(h.pedestal-.52,h.bottom-.44);
+      batch.box(x,base+1.54,z,.43,.09,.66,.25,0x466258,0x829985);
+      limb(shoulder,[-.5,.35,1.56],.12);
+    } else {
+      // A low-poly globe between the two figures.
+      const point = (a,y) => {
+        const radius = Math.sqrt(Math.max(0,.43*.43-y*y));
+        const [x,z] = hallPoint(-h.pedestal + Math.cos(a)*radius,
+          h.bottom-.28 + Math.sin(a)*radius);
+        return [x,base+1.38+y,z];
+      };
+      for (let i=0; i<8; i++) {
+        const a=i*Math.PI/4, b=(i+1)*Math.PI/4;
+        for (const y of [-.43,-.215,0,.215]) {
+          const u=point(a,y), v=point(b,y), s=point(a,y+.215), t=point(b,y+.215);
+          if (y>-.43) batch.tri(...u,...v,...s,0x41635a);
+          if (y<.215) batch.tri(...s,...v,...t,0x41635a);
+        }
+      }
+      limb(neck,[.26,.58,1.73],.12);
+    }
   }
 }
 
@@ -474,7 +497,11 @@ function buildCampusHall(batch, b, hi) {
     panel(r,.39,h.level,2.21,.13,trim);
     for (const pull of [r-.18,r+.18]) {
       block(pull,.49,h.level+.77,.055,.68,.055,0xd9deda);
-      for (const mount of [.84,1.33]) block(pull,.4,h.level+mount,.055,.05,.18,trim);
+      // Only the two sides of each small handle bracket are visible.
+      for (const mount of [.84,1.33]) for (const side of [-1,1]) {
+        const r=pull+side*.0275, low=y+h.level+mount;
+        batch.face(...hallPoint(r,.4+side*.09),...hallPoint(r,.4-side*.09),low,low+.05,trim);
+      }
     }
   }
   for (const side of [-1,1]) {
@@ -524,7 +551,121 @@ function campusEngineering(batch, b, hi, profile) {
   batch.box(sx, roof, sz, 20, 2.5, .26, angle, 0xd3d3cf);
   if (!hi) return;
   batch.face(...point(8,-.52), ...point(28,-.52), roof, roof + 2.5, 0xffffff, 25);
-  campusEntrance(batch, b, profile);
+  // The parking entrance faces the passage, on the first long north-west return.
+  const at = campusFront(batch, p, 16, .66);
+  const base = at.ground + .76;
+  for (let i=0;i<5;i++) at.box(0,2.72-i*.45,base-2,7.8,1.36+i*.16,.47,0xaca79c);
+  at.box(0,.45,base-2,8,2,.92,0xc9c4b6);
+  at.glass(0,.09,base,5.8,3.05,5);
+  for (const r of [-4,4]) at.box(r,.55,base-1.7,.68,5.5,1.25,b.color);
+  at.box(0,.64,base+3.05,8.8,.86,1.55,0x675752);
+  at.panel(0,1.44,base+3.09,8.2,.75,profile.sign);
+  at.box(5.8,.12,base+1,2.45,1.22,.22,0x305d58);
+  const seventh=campusFront(batch,p,14,.841);
+  seventh.glass(0,.1,b.y+24,2.9,2.7,3);
+  seventh.box(0,.8,b.y+26.8,4.1,.24,1.9,trim);
+}
+
+// Local r follows a normalized footprint edge, f points out of the building.
+function campusFront(batch, p, i, fraction) {
+  const j = (i+2)%p.length, dx=p[j]-p[i], dz=p[j+1]-p[i+1];
+  const length=Math.hypot(dx,dz), ax=dx/length, az=dz/length;
+  const x=p[i]+fraction*dx, z=p[i+1]+fraction*dz;
+  const point=(r,f)=>[x+ax*r+az*f,z+az*r-ax*f];
+  const panel=(r,f,y,w,h,mode,color=0xffffff,cols=1)=>
+    batch.face(...point(r-w/2,f),...point(r+w/2,f),y,y+h,color,mode,cols);
+  return {
+    ground: surface(x,z),
+    panel,
+    glass: (r,f,y,w,h,cols)=>panel(r,f,y,w,h,3,0x7495a6,cols),
+    box(r,f,y,w,h,d,color) {
+      const [u,v]=point(r,f);
+      batch.box(u,y,v,w,h,d,-Math.atan2(dz,dx),color);
+    },
+  };
+}
+
+// The same two X planes cut both long walls and bound the walkable passage.
+// Its width and offset are estimates from field views 2, 4, 17 and 31.
+const gowunPass = { west: -4095, east: -4087 };
+function inGowunPass(b,x) {
+  return b.id === 5382 && b.name === '고운관(인문관)' &&
+    x > gowunPass.west + .4 && x < gowunPass.east - .4;
+}
+function campusGowun(batch,b,hi,profile) {
+  const p=b.poly, {west,east}=gowunPass, top=b.y+b.h;
+  const ceiling=b.y+4.4, stone=0xd3d0c9;
+  const edgeZ=(i,x)=>{
+    const j=(i+2)%8;
+    return p[i+1]+(p[j+1]-p[i+1])*(x-p[i])/(p[j]-p[i]);
+  };
+  for (const i of [0,4]) {
+    batch.face(p[i],p[i+1],p[i+2],p[i+3],b.low,b.y,0xaaa69e);
+    batch.face(p[i],p[i+1],p[i+2],p[i+3],b.y,top,b.color,4,4,5);
+  }
+  for (const i of [2,6]) {
+    const j=(i+2)%8, x=p[i], z=p[i+1], dx=p[j]-x, dz=p[j+1]-z;
+    const a=dx>0?west:east, c=dx>0?east:west;
+    batch.face(x,z,a,edgeZ(i,a),b.low,ceiling,0xbcb8ae);
+    batch.face(c,edgeZ(i,c),p[j],p[j+1],b.low,ceiling,0xbcb8ae);
+    batch.face(x,z,p[j],p[j+1],ceiling,top,b.color,4,21,4);
+    if (!hi) continue;
+    const len=Math.hypot(dx,dz), angle=-Math.atan2(dz,dx);
+    for(let k=0;k<=21;k++) {
+      const u=x+dx*k/21, v=z+dz*k/21;
+      batch.box(u+.15*dz/len,ceiling,v-.15*dx/len,.48,top-ceiling,.5,angle,stone);
+    }
+    batch.box(x+dx/2,top-.36,z+dz/2,len,.4,.86,angle,0xe7e4da);
+  }
+  const nw=edgeZ(6,west), ne=edgeZ(6,east), sw=edgeZ(2,west), se=edgeZ(2,east);
+  batch.face(west,nw,west,sw,b.low,ceiling,0xb9b4a7);
+  batch.face(east,se,east,ne,b.low,ceiling,0xb9b4a7);
+  batch.tri(west,ceiling,nw,east,ceiling,ne,west,ceiling,sw,stone);
+  batch.tri(west,ceiling,sw,east,ceiling,ne,east,ceiling,se,stone);
+  batch.top(p,b.tri,top,b.roof,hi?6:0);
+  if (!hi) return;
+  const door=campusFront(batch,p,6,.51), base=door.ground+.25;
+  door.box(0,.32,base-1.8,13,1.8,1.6,stone);
+  door.box(0,.26,base,12,top-base,.7,0xc1b9aa);
+  door.glass(0,.66,base,9.6,3.14,7);
+  door.box(0,1,base+3.16,13,.82,2.2,stone);
+  door.panel(0,2.14,base+3.16,6,.82,profile.sign);
+  door.box(24,.34,b.y,3.8,b.h+.45,1.3,0x405060);
+  const shopZ=nw+6.4, shopY=surface(west,shopZ)+.25;
+  for (let i=0;i<4;i++) {
+    batch.box(west+.21+i*.36,shopY-2.2,shopZ,.38,2.2-i*.18,8.3,0,0xb8b6ae);
+  }
+  for (const z of [shopZ-4.3,shopZ+4.3]) {
+    batch.box(west+.25,shopY-2,z,.52,ceiling-shopY+2,.55,0,0xc6c3bd);
+  }
+  batch.face(west+.06,shopZ-4,west+.06,shopZ+4,shopY,shopY+2.7,0x739aab,3,6);
+  batch.face(west+.08,shopZ-2,west+.08,shopZ+2,shopY+2.7,shopY+3.45,0xffffff,48);
+  for (let z=nw+3;z<sw-1;z+=4) batch.box(west+4,ceiling-.14,z,2,.12,.36,0,0xfff3c3);
+}
+
+// The unnamed footprint beyond the main building junction. Preserve its
+// original simulation height, ID, score and wreckage despite the visual setback.
+function campusLanguage(batch,b,hi) {
+  const p=b.poly, top=b.y+b.h, stone=0xd2d4d5;
+  for(let i=0;i<p.length;i+=2) {
+    const j=(i+2)%p.length;
+    const cols=Math.max(1,Math.round(Math.hypot(p[j]-p[i],p[j+1]-p[i+1])/3.6));
+    batch.face(p[i],p[i+1],p[j],p[j+1],b.low,b.y,0xb5b4af);
+    batch.face(p[i],p[i+1],p[j],p[j+1],b.y,top,stone,4,cols,4);
+  }
+  batch.top(p,b.tri,top,0x9ea8a6,hi?6:0);
+  const front=campusFront(batch,p,2,.46), base=front.ground;
+  front.box(0,.48,b.low,4,top-b.low+1.18,1.5,0xafb6bd);
+  const side=campusFront(batch,p,14,.5), low=side.ground;
+  side.box(0,1.15,low-5,7.1,13.6,3.4,0xc4bcb2);
+  if(!hi) return;
+  for(let i=0;i<4;i++)front.glass(0,1.28,b.y+(.25+i)*b.h/4,2.7,2.44,2);
+  front.box(0,1.4,base+3,8,.4,3,stone);
+  front.panel(0,2.94,base+3,7,1,49);
+  side.box(0,2.91,low,5.9,3.5,.38,0xb13742);
+  side.glass(0,3.14,low,4,2.7,3);
+  side.glass(0,2.91,low+4.6,4.4,2.65,3);
+  for(let i=0;i<4;i++)side.box(0,3,low+3.65+i*.22,6,.12,.35,0x846451);
 }
 
 function campusProfile(b) {

@@ -314,30 +314,58 @@ function campusMeshHeight(t, pos, n, x, z) {
 }
 
 let campusBox, campusStone;
+// Field view 24. Bake the courses and recessed face once, without consuming
+// gameplay randomness or adding meshes for the granite trim.
+function campusGateTexture() {
+  const face = canvas(256, 768);
+  const ctx = face.getContext('2d');
+  const rect = (color, ...args) => { ctx.fillStyle = color; ctx.fillRect(...args); };
+  rect('#b6a49c', 0, 0, 256, 768);
+  for (let i = 0; i < 16; i++) {
+    const y = i * 48;
+    rect(['#b8a8a0','#bdaba2','#b3a299'][i % 3], 0, y, 256, 47);
+    rect('#85736c', 0, y, 256, 2);
+    rect('#d9c9bd', 0, y + 2, 256, 2);
+    rect('#928077', i % 2 ? 72 : 182, y, 2, 48);
+  }
+  for (const x of [8, 202]) {
+    rect('#78655f', x, 0, 46, 768);
+    rect('#cbbcb0', x + 3, 0, 40, 768);
+    rect('#ac9990', x + 9, 0, 29, 768);
+  }
+  for (const y of [8, 142, 478, 588]) {
+    rect('#796863', 0, y, 256, 16);
+    rect('#d9cabd', 0, y, 256, 5);
+    rect('#b6a59a', 0, y + 5, 256, 8);
+  }
+  rect('#514841', 91, 178, 74, 264);
+  rect('#d0b375', 94, 181, 68, 258);
+  rect('#64533d', 98, 185, 60, 250);
+  ctx.fillStyle = '#ffe2a0';
+  ctx.font = '900 44px sans-serif';
+  ctx.textAlign = 'center';
+  Array.from('경남대학교').forEach((letter, i) => ctx.fillText(letter, 128, 227 + i * 50));
+  rect('#544d47', 96, 36, 64, 80);
+  rect('#fff8db', 102, 42, 52, 66);
+  return new T.CanvasTexture(face);
+}
+
 function campusStoneMaterial() {
   const material = new T.MeshLambertMaterial({ flatShading: true });
-  // Only the two blue panels use the plaque texture. Keep the entire
-  // group in one instanced draw with the paving, statue and bridge.
   if (typeof document.createElement !== 'function') return material;
-  const plaque = canvas(128, 512);
-  const ctx = plaque.getContext('2d');
-  ctx.fillStyle = '#173e69';
-  ctx.fillRect(0, 0, 128, 512);
-  ctx.strokeStyle = '#e6ce96';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(6, 6, 116, 500);
-  ctx.fillStyle = '#fff9de';
-  ctx.font = '900 88px sans-serif';
-  ctx.textAlign = 'center';
-  Array.from('경남대학교').forEach((letter, i) => ctx.fillText(letter, 64, 94 + i * 96));
-  material.map = new T.CanvasTexture(plaque);
+  material.map = campusGateTexture();
   material.map.colorSpace = T.SRGBColorSpace;
   material.onBeforeCompile = shader => {
+    shader.uniforms.windowNight = windowNight;
+    shader.fragmentShader = 'uniform float windowNight;\n' + shader.fragmentShader;
     // The red channel's sign marks natural stone in this instance batch.
     // Taper and shear the top corners without introducing another draw.
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       #ifdef USE_INSTANCING_COLOR
+      // Only the road-facing (+X) face carries lettering.
+      if (instanceColor.b > .95 && instanceColor.r < .005 && normal.x < .5)
+        vMapUv.x = .29;
       if (instanceColor.r < 0.) {
         vColor.r = -vColor.r;
         if (position.y > 0.) {
@@ -350,8 +378,11 @@ function campusStoneMaterial() {
       .replace('#include <map_fragment>', '')
       .replace('#include <color_fragment>', `
         #include <color_fragment>
-        if (diffuseColor.b > .95 && diffuseColor.r < .005)
+        if (diffuseColor.b > .95 && diffuseColor.r < .005) {
           diffuseColor.rgb = texture2D(map, vMapUv).rgb;
+          if (abs(vMapUv.x-.5)<.101 && abs(vMapUv.y-.902)<.043)
+            totalEmissiveRadiance += windowNight * vec3(1.,.82,.49);
+        }
       `);
   };
   return material;
@@ -398,18 +429,24 @@ function addPondDeck(box, y) {
     const x = (side < 0 ? pondDeck.start : pondDeck.end) + side*.5;
     const slope = Math.atan(deckRise(0)*Math.cos(deckYaw));
     box(x,y+deckRise(0)/2-.09,deckZ(x),1/Math.cos(deckYaw)/Math.cos(slope),.18,3.76,
-      0x86634a,deckYaw,-side*slope);
+      0xaba394,deckYaw,-side*slope);
   }
   for (let i = 0; i <= pondDeck.count; i++) {
     const x = pondDeck.start + i * dx, z = deckZ(x), top = y + deckRise(i);
-    for (const side of [-1, 1]) box(x, top + .47, z + side * 1.8, .2, 1.24, .2, 0x50483d, deckYaw);
+    const end = i === 0 || i === pondDeck.count;
+    for (const side of [-1, 1]) {
+      const size = end ? .42 : .22;
+      // Grow portal posts outward so the 1.35 m walkable half-width stays clear.
+      box(x, top + .47, z + side * (end ? 1.9 : 1.8), size, end ? 1.52 : 1.24, size,
+        end ? 0xddd4be : 0x928c82, deckYaw);
+    }
     if (i === pondDeck.count) break;
     const rise = deckRise(i + 1) - deckRise(i), tilt = Math.atan2(rise, run);
     const length = Math.hypot(run, rise), mid = top + rise / 2;
     const mx = x + dx / 2, mz = deckZ(mx);
-    box(mx, mid - .18, mz, length + .025, .36, 3.8, i % 2 ? 0xaa7653 : 0xa37050, deckYaw, tilt);
+    box(mx, mid - .18, mz, length + .025, .36, 3.8, i % 2 ? 0xb7ad9e : 0xb0a899, deckYaw, tilt);
     for (const side of [-1, 1]) {
-      box(mx, mid + 1.02, mz + side * 1.8, length, .15, .22, 0x764c34, deckYaw, tilt);
+      box(mx, mid + .64, mz + side * 1.8, length, .86, .19, 0x999489, deckYaw, tilt);
     }
   }
 }
@@ -427,10 +464,12 @@ function addCampusGrounds(t, pos, n) {
   for (const { x, z } of campusGates) {
     if (!owns(x, z)) continue;
     const y = height(x, z);
-    box(x, y + 2.4, z, 2.8, 7.2, 2.8, 0xddd3bf, gateYaw);
-    box(x, y + 6.2, z, 3.2, 0.5, 3.2, 0x616a74, -0.38);
-    // Pure blue marks the plaque in the shared stone shader.
-    box(x + 1.36, y + 3.6, z + 0.55, 0.12, 4.55, 1.25, 0x0000ff, gateYaw);
+    // Pure blue selects the gate texture in the shared stone shader.
+    box(x, y + 2.4, z, 2.8, 7.2, 2.8, 0x0000ff, gateYaw);
+    for (const offset of [-1.1, 0, 1.1]) {
+      box(x + gateSin * offset, y + 6.22, z + gateCos * offset,
+        2.8, .46, .6, 0xb9a9a0, gateYaw);
+    }
   }
 
   if (owns(-4085, 2129)) {

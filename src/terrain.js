@@ -298,6 +298,7 @@ function paint(t, hi, lamps) {
   }
   if (window.paintBallparks) window.paintBallparks(g, t);
   paintRoads(g, t.rs, hi);
+  if (typeof paintCampusPaths === 'function') paintCampusPaths(g,t,hi);
   // Draw the shared apron over service-road borders, before the lamp mask.
   if (t.x === -4608 && t.z === 2048 && typeof paintHallApron === 'function') paintHallApron(g, hi);
   if (hi && t.x === -4096 && t.z === 2048) {
@@ -755,6 +756,21 @@ function forest(t, hi) {
         if (inside(x, nz) && clear(x, nz) && allowed(x, nz) && !onRoad(x, nz, r)) {
           z = nz;
           break;
+        }
+      }
+    }
+    // Keep tree indices and the seeded random stream intact on both LODs.
+    if (t.z === 2048 && typeof overlapsCampusPath === 'function' && overlapsCampusPath(x,z)) {
+      findBed: for (const d of [9,16,23,31,41,53,67]) {
+        for (const [dx,dz] of [[0,-d],[-d,0],[d,0],[0,d],[-d,-d],[d,d],[d,-d],[-d,d]]) {
+          const u=x+dx,v=z+dz;
+          if (!inside(u,v) || overlapsCampusPath(u,v) || Math.abs(v-2164)<9 ||
+              (u+4085)**2+(v-2129)**2<144 || (Math.abs(u+3954)<17 && Math.abs(v-2122)<13)) continue;
+          if (clear(u,v) && allowed(u,v) && !onRoad(u,v,r)) {
+            x=u;
+            z=v;
+            break findBed;
+          }
         }
       }
     }

@@ -38,6 +38,18 @@ test('pack campus geometry is batched once per occupied tile and shared on reloa
   }
 });
 
+test('four wider bridge end posts preserve the full walking corridor', () => {
+  const posts = [];
+  g.addPondDeck((...box) => { if (box[3] === .42) posts.push(box); }, 10);
+  assert.equal(posts.length, 4);
+  for (const [x, , z, width, , depth, , yaw] of posts) {
+    const offset = Math.abs(z - g.deckZ(x));
+    const extent = (Math.abs(Math.sin(yaw)) * width + Math.cos(yaw) * depth) / 2;
+    assert.ok(offset - extent >= 1.35 + .32);
+    assert.ok(g.campusObstacle(x, z));
+  }
+});
+
 test('walking respects both gateposts, the horse and the mapped Woryeong shoreline', () => {
   g.indexCampusPond(areas);
   for (const [x, z] of [[-3963, 2129.5], [-3957, 2114.5], [-4085, 2129], [-4020, 2145]]) {

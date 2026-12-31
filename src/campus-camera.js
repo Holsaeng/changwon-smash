@@ -26,6 +26,11 @@ const campusViews = [
   ['제1생활관 출입구', -4322, 1783, 2.1, -4330, 1758, 7],
   ['월영교 서쪽 입구', -4045, 2165.75, 2, -4013.3, 2163.6, .8],
   ['월영교 동쪽 입구', -4007, 2163.17, 2, -4038.3, 2165.3, .8],
+  ['정문 경비실', -3969, 2116, 1.8, -3981, 2123, 2],
+  ['제1공학관 1층 입구', -4093, 2225, 1.8, -4091.5, 2237, 6],
+  ['고운관 관통 통로', -4091, 2225, 1.8, -4091, 2198, 3],
+  ['고운관 입구', -4121, 2168, 1.8, -4126, 2187, 6],
+  ['국제어학관 앞 갈림길', -4126, 2086, 1.8, -4135, 2061, 7],
 ];
 
 function visitCampusView(index) {
@@ -89,9 +94,11 @@ function campusDrag(dx, dy) {
 
 function campusBlocked(x, z) {
   if (campusObstacle(x, z) || hallObstacle(x, z)) return true;
+  if (typeof campusPathBlocked === 'function' && campusPathBlocked(x,z)) return true;
   let blocked = false;
   nearby(x, z, 120, (b) => {
-    if (!blocked && !b.dead && pointIn(x, z, b.poly)) blocked = true;
+    if (!blocked && !b.dead && pointIn(x, z, b.poly) &&
+        !(typeof inGowunPass === 'function' && inGowunPass(b,x))) blocked = true;
   });
   return blocked;
 }
@@ -141,7 +148,10 @@ function campusWalkGround(x, z) {
 }
 
 function campusPose(y) {
-  if (campusLens.mode === 'walk') y = campusDeckHeight(cam.x, cam.z, hallWalkHeight(cam.x, cam.z, y));
+  if (campusLens.mode === 'walk') {
+    y = campusDeckHeight(cam.x, cam.z, hallWalkHeight(cam.x, cam.z, y));
+    if (typeof campusPathHeight === 'function') y = campusPathHeight(cam.x,cam.z,y);
+  }
   const { tilt, height } = campusLens;
   const reach = Math.cos(tilt);
   camera.position.set(cam.x, y + height, cam.z);

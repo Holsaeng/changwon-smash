@@ -16,6 +16,7 @@ const scripts = [
   'landmarks',
   'city',
   'campus-grounds',
+  'campus-paths',
   'terrain',
   'campus-architecture',
   'buildings',

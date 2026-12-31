@@ -28,6 +28,8 @@ function shopSigns() {
     '경남대학교',
   ];
   if (typeof campusProfiles !== 'undefined') labels.push(...campusProfiles.keys());
+  // Row 37 is reserved for the flag below. Keep every previous sign index.
+  if (labels.length === 37) labels.push('', 'GS25', '국제어학관');
   // Forty rows fit in the original mobile texture budget.
   const signs = canvas(512, 1920),
     g = signs.getContext('2d');
@@ -51,14 +53,16 @@ function shopSigns() {
       '#485474',
       '#c7c8c6',
     ][i] || '#1d4769';
-    const library = labels[i] === '중앙도서관';
+    const label = labels[i] === '고운관(인문관)' ? '고운관' : labels[i];
+    const library = label === '중앙도서관';
+    if (label === 'GS25') g.fillStyle = '#1161a4';
     if (library) g.fillStyle = '#f6f5f0';
     g.fillRect(0, i * 128, 512, 128);
     g.fillStyle = library ? '#304966' : i === 15 ? '#4a5056' : '#fff9e7';
     g.font = '900 85px Pretendard, Malgun Gothic, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(i < 16 || library ? labels[i].split('').join(' ') : labels[i], 256, i * 128 + 66, 465);
+    g.fillText(i < 16 || library ? label.split('').join(' ') : label, 256, i * 128 + 66, 465);
   }
   // The centre flag occupies the first unused 128-unit sign row (mode 47).
   g.save();
@@ -528,7 +532,10 @@ class Batch {
     if (profile && profile.kind === 'dorm') return campusDorm(this, b, hi, profile);
     if (profile && b.name === '제1공학관' && b.poly.length === 36)
       return campusEngineering(this, b, hi, profile);
-    const humanities = profile && b.name === '고운관(인문관)';
+    if (profile && b.name === '고운관(인문관)' && b.poly.length === 8)
+      return campusGowun(this, b, hi, profile);
+    if (b.campus && b.id === 5390 && b.poly.length === 16 && typeof campusLanguage === 'function')
+      return campusLanguage(this, b, hi);
     let p = b.poly,
       y = b.y + b.h,
       rand = rng(b.id * 39603 + 1678);
@@ -543,8 +550,7 @@ class Batch {
         u = p[j],
         v = p[j + 1],
         w = Math.hypot(u - x, v - z);
-      let count = Math.max(1, Math.round(w / (b.apt ? 4.4 : b.uni ? 3.5 : 3.8)));
-      if (humanities) count = w < 30 ? 4 : 21;
+      const count = Math.max(1, Math.round(w / (b.apt ? 4.4 : b.uni ? 3.5 : 3.8)));
       let t = b.low,
         base = b.y + 0.55;
       let faceMode =
@@ -553,14 +559,6 @@ class Batch {
       if (hi && b.w > 5) {
         this.face(x, z, u, v, t, base, b.uni ? 0x9f8c81 : 0x98a2a7);
         this.face(x, z, u, v, base, y - 0.48, b.color, faceMode, count, b.floors);
-        if (humanities) {
-          const nx = (v - z) / w, nz = (x - u) / w;
-          for (let n = 0; n <= count; n++) {
-            const f = n/count;
-            this.box(x + (u-x)*f + .16*nx, base, z + (v-z)*f + .16*nz, .58,
-              y - base - .5, .54, -Math.atan2(v-z, u-x), 0xdedfdc);
-          }
-        }
         if (profile && w > 10) {
           const ox = (v - z) / w, oz = (x - u) / w;
           this.box((x + u) / 2 + ox * .173, y - .53, (z + v) / 2 + oz * .173,
@@ -719,6 +717,8 @@ function makeBlocks(t, hi) {
     batch.build(b, hi);
     b.end = batch.pos.length / 3;
   }
+  // Fixed street furniture shares the tile draw, outside all damage/repair ranges.
+  if (hi && typeof buildCampusPaths === 'function') buildCampusPaths(batch,t);
   let m = batch.mesh();
   m.castShadow = hi;
   m.receiveShadow = hi;
