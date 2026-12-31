@@ -122,6 +122,29 @@ test('approaches stay clear at the gate arm, hall tile seam and passage ends', (
   }
 });
 
+test('engineering handrails meet the landings without leaving walkable gaps', () => {
+  // Position of the last post and outward normal at each reported drop.
+  const ends = [
+    [-4104,2255,0,-1], [-4116,2225,0,-1],
+    [-4116,2255,1,0], [-4116,2229,1,0],
+  ];
+  for (const [x,z,nx,nz] of ends) {
+    for (let cm = -32; cm <= 32; cm++) {
+      const u = x + nz*cm/100, v = z - nx*cm/100;
+      assert.ok(g.campusPathBlocked(u,v), `open end at ${u}, ${v}`);
+      assert.ok(!g.campusPathBlocked(u-nx,v-nz), 'inside remains walkable');
+    }
+  }
+  // The two bends and the lower entrance must remain open in both directions.
+  for (const [x,z] of [[-4100,2227],[-4116,2227],[-4118,2229],[-4118,2255],
+    [-4116,2257],[-4104,2257]]) {
+    for (const offset of [-1,0,1]) {
+      assert.ok(!g.campusPathBlocked(x+offset,z));
+      assert.ok(!g.campusPathBlocked(x,z+offset));
+    }
+  }
+});
+
 test('walking crosses the snapped edge between coarse and detailed tiles continuously', () => {
   runInContext("campusLens = { mode: 'walk', height: 1.8, tilt: 0 }", g);
   for (const i of [-9, -8]) {

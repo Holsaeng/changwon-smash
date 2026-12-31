@@ -43,7 +43,10 @@ function campusPathBlocked(x,z) {
     if (!s.rails) continue;
     const a=(x-s.x)*s.ax+(z-s.z)*s.az;
     const b=(z-s.z)*s.ax-(x-s.x)*s.az;
-    if (a>.08 && a<s.length-.08 && Math.abs(Math.abs(b)-s.half)<.36) return true;
+    // Include the end posts. The walking radius must overlap the adjacent
+    // landing guard even when a diagonal step crosses the joint.
+    const reach=walkerRadius+.04;
+    if (a>=-reach && a<=s.length+reach && Math.abs(Math.abs(b)-s.half)<=reach) return true;
   }
   return false;
 }
